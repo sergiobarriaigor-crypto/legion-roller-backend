@@ -133,6 +133,13 @@ export class RecorridoDto {
   @IsInt()
   publicacionId?: number;
 
+  // GPS-06: intervalos de descanso voluntario. Se aceptan sin validar cada
+  // elemento a propósito: resumirDescansos() descarta lo mal formado, para que
+  // un dato de descanso defectuoso nunca haga rechazar el recorrido completo.
+  @IsOptional()
+  @IsArray()
+  descansos?: unknown[];
+
   // DIAGNÓSTICO TEMPORAL -- ver comentario en FixDiagnosticoDto. Opcional:
   // ausente/vacío en cualquier grabación sin el diagnóstico activo, sin
   // afectar el resto del guardado (ver guardarRecorrido en mapa.service.ts).

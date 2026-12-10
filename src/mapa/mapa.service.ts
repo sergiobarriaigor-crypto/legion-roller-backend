@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { UbicacionDto } from './dto/ubicacion.dto';
 import { RecorridoDto } from './dto/recorrido.dto';
+import { resumirDescansos } from './descansos';
 import { ResumenGpsV2Dto } from './dto/resumen-gps-v2.dto';
 import { combinarFechaHoraChile } from '../common/fecha-chile.util';
 import { MapaGateway } from './mapa.gateway';
@@ -24,7 +25,7 @@ const MAX_RECORRIDOS_GUARDADOS = 10;
 // arranque original — dando una antigüedad falsa ("hace 3 días") para una
 // sesión que en los hechos recién está retomando. 3 minutos sin ping es más
 // que suficiente para distinguir un corte real de un simple parpadeo de red.
-const MINUTOS_VACIO_CUENTA_COMO_NUEVA_SESION = 3;
+export const MINUTOS_VACIO_CUENTA_COMO_NUEVA_SESION = 3;
 
 // Sin esto, tocar "Patinando" y de inmediato "Terminar de patinar" ya cuenta
 // como 1 ruta permanente de 0.00 km (los contadores del perfil nunca se
@@ -59,6 +60,13 @@ export class MapaService {
   // BORRAR junto con el resto de la instrumentación de diagnosticoGps.
   private readonly logger = new Logger(MapaService.name);
 
+  // Ancla de movimiento por miembro (ver activarPatinando()). Solo en memoria:
+  // se descarta al terminar y se rehace sola con el primer ping tras un reinicio.
+  private readonly anclasMovimiento = new Map<
+    number,
+    { lat: number; lon: number }
+  >();
+
   constructor(
     private prisma: PrismaService,
     private mapaGateway: MapaGateway,
@@ -76,14 +84,46 @@ export class MapaService {
 
     // Aviso de inactividad por push (ver mapa-inactividad.scheduler.ts):
     // movimientoEn solo avanza si este ping representa un desplazamiento
-    // real respecto a la última posición guardada, a diferencia de
-    // actualizadoEn (que el upsert de abajo actualiza siempre, con cada
-    // ping, se haya movido o no). Si sí se movió, también se resetea
-    // avisoInactividadEnviado para que, si vuelve a quedarse quieto, le
-    // llegue un aviso nuevo.
-    const seMovioDeVerdad =
-      !existente ||
-      this.distanciaHaversineKm(existente, dto) >= KM_MOVIMIENTO_SIGNIFICATIVO;
+    // real, a diferencia de actualizadoEn (que el upsert de abajo actualiza
+    // siempre, con cada ping, se haya movido o no). Si sí se movió, también
+    // se resetea avisoInactividadEnviado para que, si vuelve a quedarse
+    // quieto, le llegue un aviso nuevo.
+    //
+    // El desplazamiento se mide contra un ANCLA (la última posición donde sí
+    // se detectó movimiento), igual que MapaView.registrarMovimiento(), y no
+    // contra el ping anterior: con pings cada ~3 s, un patinador a velocidad
+    // estable avanza menos de 30 m entre dos pings seguidos y jamás sumaba
+    // movimiento (falsa alerta a los 25 min, ruta 121). lat/lon de la fila
+    // siguen siendo la posición MÁS RECIENTE (mapa en vivo, SOS, chat), por
+    // eso el ancla vive en memoria y no en la base: si el proceso se
+    // reinicia, el primer ping usa la posición guardada como referencia y
+    // sigue igual (nunca reinicia el reloj de inactividad por sí solo).
+    //
+    // Una sesión nueva -- sin fila, o fila retomada tras un vacío real de
+    // pings (ver MINUTOS_VACIO_CUENTA_COMO_NUEVA_SESION) -- arranca el reloj
+    // y el ancla de cero: sin esto, una fila abandonada (la app se cerró sin
+    // "Terminar de patinar") disparaba el aviso apenas se iniciaba otra
+    // sesión en el mismo lugar. Un vacío de pings nunca se interpreta como
+    // inmovilidad.
+    const punto = { lat: dto.lat, lon: dto.lon };
+    const sesionNueva = !existente || !!vacioLargo;
+    let seMovioDeVerdad = sesionNueva;
+    if (sesionNueva) {
+      this.anclasMovimiento.set(miembroId, punto);
+    } else {
+      const ancla = this.anclasMovimiento.get(miembroId) ?? {
+        lat: existente.lat,
+        lon: existente.lon,
+      };
+      if (
+        this.distanciaHaversineKm(ancla, punto) >= KM_MOVIMIENTO_SIGNIFICATIVO
+      ) {
+        seMovioDeVerdad = true;
+        this.anclasMovimiento.set(miembroId, punto);
+      } else {
+        this.anclasMovimiento.set(miembroId, ancla);
+      }
+    }
 
     const ubicacion = await this.prisma.ubicacionActiva.upsert({
       where: { miembroId },
@@ -130,6 +170,7 @@ export class MapaService {
   }
 
   async terminarPatinando(miembroId: number) {
+    this.anclasMovimiento.delete(miembroId);
     await this.prisma.ubicacionActiva.deleteMany({ where: { miembroId } });
     this.mapaGateway.emitirDetencion(miembroId);
     return { mensaje: 'Dejaste de compartir tu ubicación' };
@@ -429,8 +470,18 @@ export class MapaService {
       );
     }
 
+    // GPS-06: null si no hubo descansos (el recorrido se ve como siempre).
+    const descanso = resumirDescansos(
+      dto.descansos,
+      dto.puntos,
+      dto.duracionSeg,
+    );
+
     const recorrido = await this.prisma.recorrido.create({
       data: {
+        descansos: descanso ? JSON.stringify(descanso.descansos) : null,
+        descansoSeg: descanso?.descansoSeg ?? null,
+        distanciaDescansoKm: descanso?.distanciaDescansoKm ?? null,
         miembroId,
         tipo: tipoFinal,
         mapeado: dto.mapeado,
@@ -690,6 +741,9 @@ export class MapaService {
         createdAt: true,
         puntos: true,
         favorito: true,
+        descansos: true,
+        descansoSeg: true,
+        distanciaDescansoKm: true,
       },
     });
 
@@ -702,7 +756,23 @@ export class MapaService {
       createdAt: r.createdAt,
       favorito: r.favorito,
       puntos: this.decimarPuntos(JSON.parse(r.puntos)),
+      ...this.datosDescanso(r),
     }));
+  }
+
+  // GPS-06: lo que ven las listas. Todo null en recorridos sin descansos.
+  private datosDescanso(r: {
+    descansos: string | null;
+    descansoSeg: number | null;
+    distanciaDescansoKm: number | null;
+  }) {
+    return {
+      cantidadDescansos: r.descansos
+        ? (JSON.parse(r.descansos) as unknown[]).length
+        : null,
+      descansoSeg: r.descansoSeg,
+      distanciaDescansoKm: r.distanciaDescansoKm,
+    };
   }
 
   // Historial de recorridos del perfil: TODAS las actividades (mapeadas, sin
@@ -721,10 +791,16 @@ export class MapaService {
         distanciaKm: true,
         duracionSeg: true,
         createdAt: true,
+        descansos: true,
+        descansoSeg: true,
+        distanciaDescansoKm: true,
       },
     });
 
-    return recorridos;
+    return recorridos.map(({ descansos, ...r }) => ({
+      ...r,
+      ...this.datosDescanso({ ...r, descansos }),
+    }));
   }
 
   // Reduce la cantidad de puntos que viajan al frontend para la vista previa

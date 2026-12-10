@@ -224,6 +224,13 @@ model Recorrido {
   favorito    Boolean  @default(false)
   createdAt   DateTime @default(now())
 
+  // GPS-06: descansos voluntarios. Las tres quedan null en los recorridos sin
+  // descansos y en los anteriores. `descansos` es JSON en texto (mismo patrón
+  // que `puntos`); los totales los calcula el servidor (ver mapa/descansos.ts).
+  descansos           String?
+  descansoSeg         Int?
+  distanciaDescansoKm Float?
+
   // DIAGNÓSTICO TEMPORAL (auditoría GPS V2) -- detalle por-fix capturado
   // durante la grabación (accuracy/fixTime/speed/simulated/retrasoMs/dtReal
   // + si entró o no a `puntos` y por qué, ver FixDiagnosticoGps en
