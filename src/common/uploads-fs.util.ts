@@ -1,35 +1,54 @@
-import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 
 const PREFIJO_UPLOADS = '/uploads/';
+// Base ficticia para resolver direcciones relativas igual que un navegador.
+const BASE_RELATIVA = 'http://relativa.invalid';
 
-// Convierte la URL pública (http://host/uploads/archivo.jpg) devuelta por
-// UploadsController a la ruta real en disco, usando el mismo directorio
-// ('uploads' bajo process.cwd()) que uploads.controller.ts y main.ts
-// (useStaticAssets) ya usan para guardar/servir esos archivos. Compartida
-// entre todos los módulos que borran registros con un archivo subido
-// (chat, historias, posts, publicaciones, emprendedores, perfil).
-export function rutaArchivoSubido(url: string): string | null {
-  let pathname: string;
+export type Direccion =
+  // No apunta a /uploads/: no es un archivo de este servidor.
+  | { tipo: 'externa' }
+  // Apunta a /uploads/ pero no a un archivo simple dentro de la carpeta.
+  | { tipo: 'invalida' }
+  // exacta = termina en el nombre tal cual, sin "?", "#" ni caracteres
+  // codificados, como las que genera el servidor.
+  | { tipo: 'archivo'; nombre: string; exacta: boolean };
+
+// El dominio no se considera: un mismo archivo tiene un solo nombre en disco.
+export function leerDireccion(url: string): Direccion {
+  let destino: URL;
   try {
-    pathname = new URL(url).pathname;
+    destino = new URL(url, BASE_RELATIVA);
   } catch {
-    return null;
+    return { tipo: 'externa' };
   }
-  if (!pathname.startsWith(PREFIJO_UPLOADS)) return null;
-  const nombreArchivo = pathname.slice(PREFIJO_UPLOADS.length);
-  if (!nombreArchivo || nombreArchivo.includes('/')) return null;
-  return join(process.cwd(), 'uploads', nombreArchivo);
+  if (destino.protocol !== 'http:' && destino.protocol !== 'https:') {
+    return { tipo: 'externa' };
+  }
+  // Express entrega /uploads sin distinguir mayúsculas en el prefijo.
+  if (!destino.pathname.toLowerCase().startsWith(PREFIJO_UPLOADS)) {
+    return { tipo: 'externa' };
+  }
+  const nombre = destino.pathname.slice(PREFIJO_UPLOADS.length);
+  // Ni subcarpetas, ni archivos ocultos, ni los atajos de Windows (":" y
+  // punto final) que harían apuntar dos nombres distintos al mismo archivo.
+  if (
+    !nombre ||
+    /[/\\:\0]/.test(nombre) ||
+    nombre.startsWith('.') ||
+    nombre.endsWith('.')
+  ) {
+    return { tipo: 'invalida' };
+  }
+  // El lector de direcciones descarta tabuladores y saltos de línea: sin la
+  // comprobación del final, se podría guardar un nombre que luego no se
+  // encontraría al buscar quién usa el archivo.
+  const exacta =
+    !/[?#]/.test(url) && !nombre.includes('%') && url.endsWith(`/${nombre}`);
+  return { tipo: 'archivo', nombre, exacta };
 }
 
-// Borra el archivo si la URL apunta a /uploads/ (ignora silenciosamente si ya
-// no existe, si la URL no es local, o si el borrado falla por cualquier
-// motivo — nunca debe hacer fallar la eliminación del registro en BD).
-export async function borrarArchivoSubido(
-  url: string | null | undefined,
-): Promise<void> {
-  if (!url) return;
-  const ruta = rutaArchivoSubido(url);
-  if (!ruta) return;
-  await fs.unlink(ruta).catch(() => {});
+// Mismo directorio ('uploads' bajo process.cwd()) que usan uploads.controller.ts
+// y main.ts para guardar y servir los archivos.
+export function rutaDeArchivo(nombre: string): string {
+  return join(process.cwd(), 'uploads', nombre);
 }

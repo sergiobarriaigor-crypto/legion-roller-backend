@@ -7,7 +7,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CrearPublicacionDto } from './dto/crear-publicacion.dto';
 import { ActualizarPublicacionDto } from './dto/actualizar-publicacion.dto';
 import { ConfirmarAsistenciaEventoDto } from './dto/confirmar-asistencia-evento.dto';
-import { borrarArchivoSubido } from '../common/uploads-fs.util';
+import {
+  borrarArchivoSiNadieLoUsa,
+  publicarConArchivos,
+} from '../common/archivos-en-uso';
 import { combinarFechaHoraChile } from '../common/fecha-chile.util';
 
 // Reglas de asistencia a un EVENTO (charla/capacitación/actividad, no ruta):
@@ -212,21 +215,45 @@ export class PublicacionesService {
     }));
   }
 
-  async crear(dto: CrearPublicacionDto) {
+  async crear(dto: CrearPublicacionDto, adminId: number) {
     const { fotos, ...resto } = dto;
-    const creada = await this.prisma.publicacion.create({
-      data: { ...resto, fotos: fotos ? JSON.stringify(fotos) : undefined },
-    });
+    const creada = await publicarConArchivos(
+      this.prisma,
+      { urls: fotos ?? [], dueno: 'publicacion', firmante: adminId },
+      (db) =>
+        db.publicacion.create({
+          data: { ...resto, fotos: fotos ? JSON.stringify(fotos) : undefined },
+        }),
+    );
     return this.formatear(creada);
   }
 
-  async actualizar(id: number, dto: ActualizarPublicacionDto) {
-    await this.obtenerOFallar(id);
+  async actualizar(id: number, dto: ActualizarPublicacionDto, adminId: number) {
+    const existente = await this.obtenerOFallar(id);
     const { fotos, ...resto } = dto;
-    const actualizada = await this.prisma.publicacion.update({
-      where: { id },
-      data: { ...resto, ...(fotos ? { fotos: JSON.stringify(fotos) } : {}) },
-    });
+    const actualizada = await publicarConArchivos(
+      this.prisma,
+      {
+        urls: fotos ?? [],
+        dueno: 'publicacion',
+        firmante: adminId,
+        actuales: async (db) => {
+          const vigente = await db.publicacion.findUnique({ where: { id } });
+          if (!vigente) {
+            throw new NotFoundException('Publicación no encontrada');
+          }
+          return this.urlsArchivosPublicacion(vigente);
+        },
+      },
+      (db) =>
+        db.publicacion.update({
+          where: { id },
+          data: {
+            ...resto,
+            ...(fotos ? { fotos: JSON.stringify(fotos) } : {}),
+          },
+        }),
+    );
     return this.formatear(actualizada);
   }
 
@@ -256,7 +283,7 @@ export class PublicacionesService {
     });
     await this.prisma.publicacion.delete({ where: { id } });
     for (const url of this.urlsArchivosPublicacion(publicacion)) {
-      await borrarArchivoSubido(url);
+      await borrarArchivoSiNadieLoUsa(this.prisma, url);
     }
     return { mensaje: 'Publicación eliminada' };
   }
@@ -288,7 +315,7 @@ export class PublicacionesService {
 
     for (const publicacion of vencidas) {
       for (const url of this.urlsArchivosPublicacion(publicacion)) {
-        await borrarArchivoSubido(url);
+        await borrarArchivoSiNadieLoUsa(this.prisma, url);
       }
     }
     return ids.length;

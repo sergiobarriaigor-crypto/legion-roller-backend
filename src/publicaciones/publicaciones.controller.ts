@@ -60,18 +60,19 @@ export class PublicacionesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin')
   @Post()
-  crear(@Body() dto: CrearPublicacionDto) {
-    return this.publicacionesService.crear(dto);
+  crear(@Req() req: RequestConUsuario, @Body() dto: CrearPublicacionDto) {
+    return this.publicacionesService.crear(dto, req.user.id);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin')
   @Patch(':id')
   actualizar(
+    @Req() req: RequestConUsuario,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ActualizarPublicacionDto,
   ) {
-    return this.publicacionesService.actualizar(id, dto);
+    return this.publicacionesService.actualizar(id, dto, req.user.id);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

@@ -7,7 +7,10 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { Miembro } from '../../generated/prisma/client';
-import { borrarArchivoSubido } from '../common/uploads-fs.util';
+import {
+  borrarArchivoSiNadieLoUsa,
+  publicarConArchivos,
+} from '../common/archivos-en-uso';
 
 const HORAS_ESTADO = 8;
 const DIAS_VIGENCIA_RECO = 30;
@@ -176,15 +179,31 @@ export class PerfilService {
       where: { id: miembroId },
       select: { fotoUrl: true },
     });
-    await this.prisma.miembro.update({
-      where: { id: miembroId },
-      data: { fotoUrl },
-    });
+    await publicarConArchivos(
+      this.prisma,
+      {
+        urls: [fotoUrl],
+        dueno: miembroId,
+        actuales: async (db) => {
+          const vigente = await db.miembro.findUnique({
+            where: { id: miembroId },
+            select: { fotoUrl: true },
+          });
+          if (!vigente) throw new NotFoundException('Miembro no encontrado');
+          return [vigente.fotoUrl];
+        },
+      },
+      (db) =>
+        db.miembro.update({
+          where: { id: miembroId },
+          data: { fotoUrl },
+        }),
+    );
     // update() devuelve el estado NUEVO, por eso el valor viejo se lee antes
     // — si no se borra acá, el archivo anterior queda huérfano en cada
     // cambio de foto de perfil.
     if (anterior?.fotoUrl && anterior.fotoUrl !== fotoUrl) {
-      await borrarArchivoSubido(anterior.fotoUrl);
+      await borrarArchivoSiNadieLoUsa(this.prisma, anterior.fotoUrl);
     }
     return { fotoUrl };
   }
@@ -198,7 +217,7 @@ export class PerfilService {
       where: { id: miembroId },
       data: { fotoUrl: null },
     });
-    await borrarArchivoSubido(anterior?.fotoUrl ?? null);
+    await borrarArchivoSiNadieLoUsa(this.prisma, anterior?.fotoUrl);
     return { mensaje: 'Foto de perfil eliminada' };
   }
 
@@ -242,9 +261,11 @@ export class PerfilService {
         `Tu galería admite un máximo de ${MAX_FOTOS_GALERIA} fotografías.`,
       );
     }
-    const foto = await this.prisma.fotoGaleria.create({
-      data: { miembroId, url },
-    });
+    const foto = await publicarConArchivos(
+      this.prisma,
+      { urls: [url], dueno: miembroId },
+      (db) => db.fotoGaleria.create({ data: { miembroId, url } }),
+    );
     return {
       id: foto.id,
       url: foto.url,
@@ -264,7 +285,7 @@ export class PerfilService {
     }
     await this.prisma.reaccionFotoGaleria.deleteMany({ where: { fotoId } });
     await this.prisma.fotoGaleria.delete({ where: { id: fotoId } });
-    await borrarArchivoSubido(foto.url);
+    await borrarArchivoSiNadieLoUsa(this.prisma, foto.url);
     return { mensaje: 'Foto eliminada' };
   }
 

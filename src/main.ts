@@ -5,6 +5,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'node:path';
 import { AppModule } from './app.module';
 import { configurarBodyParsers } from './configurar-body-parsers';
+import { servirUploads } from './uploads/servir-uploads';
 
 async function bootstrap() {
   // bodyParser:false -- los parsers se registran explícitamente más abajo
@@ -25,7 +26,7 @@ async function bootstrap() {
   app.enableCors();
   configurarBodyParsers(app);
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.useStaticAssets(join(process.cwd(), 'uploads'), { prefix: '/uploads/' });
+  servirUploads(app);
   // Página vanilla que carga Puppeteer para renderizar el video flyover 3D
   // (ver flyover-render.service.ts) -- servida por el propio backend porque
   // Puppeteer necesita algo 100% autocontenido en este proceso, sin depender

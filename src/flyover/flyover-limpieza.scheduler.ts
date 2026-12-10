@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
-import { borrarArchivoSubido } from '../common/uploads-fs.util';
+import { borrarArchivoSiNadieLoUsa } from '../common/archivos-en-uso';
 
 const DIAS_VIGENCIA_VIDEO = 15;
 // Si un job queda "procesando" más de esto sin actualizarse, asumimos que el
@@ -27,7 +27,6 @@ export class FlyoverLimpiezaScheduler {
     });
 
     for (const v of vencidos) {
-      await borrarArchivoSubido(v.videoUrl);
       await this.prisma.videoFlyover.update({
         where: { id: v.id },
         data: {
@@ -36,6 +35,7 @@ export class FlyoverLimpiezaScheduler {
           errorMsg: 'Video vencido (más de 15 días)',
         },
       });
+      await borrarArchivoSiNadieLoUsa(this.prisma, v.videoUrl);
     }
 
     if (vencidos.length > 0) {

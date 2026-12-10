@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
-import { borrarArchivoSubido } from '../common/uploads-fs.util';
+import { borrarArchivoSiNadieLoUsa } from '../common/archivos-en-uso';
 import { CalendarioService } from './calendario.service';
 
 // La foto de apoyo visual de una actividad se borra 15 días después de la
@@ -40,11 +40,11 @@ export class CalendarioLimpiezaScheduler {
     });
 
     for (const actividad of vencidas) {
-      await borrarArchivoSubido(actividad.fotoUrl);
       await this.prisma.actividadCalendario.update({
         where: { id: actividad.id },
         data: { fotoUrl: null, musicaId: null },
       });
+      await borrarArchivoSiNadieLoUsa(this.prisma, actividad.fotoUrl);
     }
 
     if (vencidas.length > 0) {

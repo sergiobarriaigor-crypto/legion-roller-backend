@@ -10,6 +10,7 @@ import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { RegistroDto } from './dto/registro.dto';
+import { publicarFotoDeRegistro } from '../common/archivos-en-uso';
 
 @Injectable()
 export class AuthService {
@@ -115,17 +116,22 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(dto.clave, 10);
 
-    const solicitud = await this.prisma.solicitudRegistro.create({
-      data: {
-        nombre: dto.nombre,
-        correo: dto.correo,
-        fechaNacimiento: new Date(dto.fechaNacimiento),
-        fotoUrl: dto.fotoUrl,
-        telefono: dto.telefono,
-        ciudad: dto.ciudad,
-        passwordHash,
-      },
-    });
+    const solicitud = await publicarFotoDeRegistro(
+      this.prisma,
+      dto.fotoUrl,
+      (fotoUrl, db) =>
+        db.solicitudRegistro.create({
+          data: {
+            nombre: dto.nombre,
+            correo: dto.correo,
+            fechaNacimiento: new Date(dto.fechaNacimiento),
+            fotoUrl,
+            telefono: dto.telefono,
+            ciudad: dto.ciudad,
+            passwordHash,
+          },
+        }),
+    );
 
     return {
       id: solicitud.id,

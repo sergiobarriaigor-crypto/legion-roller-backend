@@ -9,7 +9,10 @@ import { ChatService } from '../chat/chat.service';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
 import { CrearPostDto } from './dto/crear-post.dto';
 import { ActualizarPostDto } from './dto/actualizar-post.dto';
-import { borrarArchivoSubido } from '../common/uploads-fs.util';
+import {
+  borrarArchivoSiNadieLoUsa,
+  publicarConArchivos,
+} from '../common/archivos-en-uso';
 
 const DIAS_VIGENCIA_POST = 7;
 const MAX_FOTOS_POR_POST = 3;
@@ -81,20 +84,23 @@ export class PostsService {
         `Cada publicación admite un máximo de ${MAX_FOTOS_POR_POST} fotografías.`,
       );
     }
-    return this.prisma.post.create({
-      data: {
-        ...resto,
-        autorId,
-        tipo: tipo ?? 'foto',
-        fotos:
-          tipo === 'video'
-            ? undefined
-            : fotos && fotos.length > 0
-              ? JSON.stringify(fotos)
-              : undefined,
-        videoUrl: tipo === 'video' ? videoUrl : undefined,
-      },
-    });
+    const urls = tipo === 'video' ? [videoUrl] : (fotos ?? []);
+    return publicarConArchivos(this.prisma, { urls, dueno: autorId }, (db) =>
+      db.post.create({
+        data: {
+          ...resto,
+          autorId,
+          tipo: tipo ?? 'foto',
+          fotos:
+            tipo === 'video'
+              ? undefined
+              : fotos && fotos.length > 0
+                ? JSON.stringify(fotos)
+                : undefined,
+          videoUrl: tipo === 'video' ? videoUrl : undefined,
+        },
+      }),
+    );
   }
 
   async actualizar(id: number, autorId: number, dto: ActualizarPostDto) {
@@ -108,15 +114,28 @@ export class PostsService {
         `Cada publicación admite un máximo de ${MAX_FOTOS_POR_POST} fotografías.`,
       );
     }
-    return this.prisma.post.update({
-      where: { id },
-      data: {
-        ...resto,
-        ...(tipo ? { tipo } : {}),
-        ...(fotos ? { fotos: JSON.stringify(fotos) } : {}),
-        ...(videoUrl ? { videoUrl } : {}),
+    return publicarConArchivos(
+      this.prisma,
+      {
+        urls: [...(fotos ?? []), videoUrl],
+        dueno: autorId,
+        actuales: async (db) => {
+          const vigente = await db.post.findUnique({ where: { id } });
+          if (!vigente) throw new NotFoundException('Post no encontrado');
+          return this.urlsArchivosPost(vigente);
+        },
       },
-    });
+      (db) =>
+        db.post.update({
+          where: { id },
+          data: {
+            ...resto,
+            ...(tipo ? { tipo } : {}),
+            ...(fotos ? { fotos: JSON.stringify(fotos) } : {}),
+            ...(videoUrl ? { videoUrl } : {}),
+          },
+        }),
+    );
   }
 
   // fotos es un JSON array de URLs (hasta MAX_FOTOS_POR_POST); videoUrl es un
@@ -154,7 +173,7 @@ export class PostsService {
     await this.prisma.reaccionPost.deleteMany({ where: { postId: id } });
     await this.prisma.post.delete({ where: { id } });
     for (const url of this.urlsArchivosPost(post)) {
-      await borrarArchivoSubido(url);
+      await borrarArchivoSiNadieLoUsa(this.prisma, url);
     }
     return { mensaje: 'Post eliminado' };
   }
@@ -189,7 +208,7 @@ export class PostsService {
 
     for (const post of vencidos) {
       for (const url of this.urlsArchivosPost(post)) {
-        await borrarArchivoSubido(url);
+        await borrarArchivoSiNadieLoUsa(this.prisma, url);
       }
     }
     return ids.length;

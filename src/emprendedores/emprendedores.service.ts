@@ -8,7 +8,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ChatService } from '../chat/chat.service';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
 import { FichaEmprendedorDto } from './dto/ficha-emprendedor.dto';
-import { borrarArchivoSubido } from '../common/uploads-fs.util';
+import {
+  borrarArchivoSiNadieLoUsa,
+  publicarConArchivos,
+} from '../common/archivos-en-uso';
 
 const MAX_DESTINATARIOS_COMPARTIR = 5;
 const LARGO_PREVIA_PUSH = 80;
@@ -114,20 +117,47 @@ export class EmprendedoresService {
       where: { miembroId },
     });
 
+    const permiso = { urls: fotos ?? [], dueno: miembroId };
+
     if (existente) {
-      const actualizado = await this.prisma.emprendedor.update({
-        where: { miembroId },
-        data,
-        include: this.incluir(),
-      });
+      const actualizado = await publicarConArchivos(
+        this.prisma,
+        {
+          ...permiso,
+          actuales: async (db) => {
+            const vigente = await db.emprendedor.findUnique({
+              where: { miembroId },
+            });
+            if (!vigente) throw new NotFoundException('Ficha no encontrada');
+            return this.urlsDeFicha(vigente.fotos);
+          },
+        },
+        (db) =>
+          db.emprendedor.update({
+            where: { miembroId },
+            data,
+            include: this.incluir(),
+          }),
+      );
       return this.formatear(actualizado);
     }
 
-    const creado = await this.prisma.emprendedor.create({
-      data: { ...data, miembroId },
-      include: this.incluir(),
-    });
+    const creado = await publicarConArchivos(this.prisma, permiso, (db) =>
+      db.emprendedor.create({
+        data: { ...data, miembroId },
+        include: this.incluir(),
+      }),
+    );
     return this.formatear(creado);
+  }
+
+  private urlsDeFicha(fotos: string | null | undefined): string[] {
+    if (!fotos) return [];
+    try {
+      return JSON.parse(fotos) as string[];
+    } catch {
+      return []; // fotos corrupto/vacío
+    }
   }
 
   async eliminarMiFicha(miembroId: number) {
@@ -503,13 +533,8 @@ export class EmprendedoresService {
       where: { emprendedorId: id },
     });
     const ficha = await this.prisma.emprendedor.delete({ where: { id } });
-    if (ficha.fotos) {
-      try {
-        const urls = JSON.parse(ficha.fotos) as string[];
-        for (const url of urls) await borrarArchivoSubido(url);
-      } catch {
-        // fotos corrupto/vacío: se ignora, no bloquea el borrado
-      }
+    for (const url of this.urlsDeFicha(ficha.fotos)) {
+      await borrarArchivoSiNadieLoUsa(this.prisma, url);
     }
   }
 

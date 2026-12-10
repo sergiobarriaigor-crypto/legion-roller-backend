@@ -8,7 +8,10 @@ import { NotificacionesPushService } from '../notificaciones-push/notificaciones
 import { CrearActividadDto } from './dto/crear-actividad.dto';
 import { ActualizarActividadDto } from './dto/actualizar-actividad.dto';
 import { feriadosDelMes } from '../common/feriados-chile.util';
-import { borrarArchivoSubido } from '../common/uploads-fs.util';
+import {
+  borrarArchivoSiNadieLoUsa,
+  publicarConArchivos,
+} from '../common/archivos-en-uso';
 
 // Actividades canceladas se borran solas 15 días después de la FECHA DEL
 // EVENTO (mismo plazo y criterio que la foto) — ver
@@ -66,26 +69,31 @@ export class CalendarioService {
       (id) => id !== creadorId,
     );
 
-    const actividad = await this.prisma.actividadCalendario.create({
-      data: {
-        creadorId,
-        categoria: dto.categoria,
-        titulo: dto.titulo,
-        descripcion: dto.descripcion,
-        fecha: dto.fecha,
-        hora: dto.hora,
-        puntoEncuentro: dto.puntoEncuentro,
-        puntoLat: dto.puntoLat,
-        puntoLon: dto.puntoLon,
-        fotoUrl: dto.fotoUrl,
-        musicaId: dto.musicaId,
-        minutosAvisoCreador: dto.minutosAvisoCreador,
-        invitados: {
-          create: invitadosIds.map((miembroId) => ({ miembroId })),
-        },
-      },
-      include: { creador: { select: { nombre: true } } },
-    });
+    const actividad = await publicarConArchivos(
+      this.prisma,
+      { urls: [dto.fotoUrl], dueno: creadorId },
+      (db) =>
+        db.actividadCalendario.create({
+          data: {
+            creadorId,
+            categoria: dto.categoria,
+            titulo: dto.titulo,
+            descripcion: dto.descripcion,
+            fecha: dto.fecha,
+            hora: dto.hora,
+            puntoEncuentro: dto.puntoEncuentro,
+            puntoLat: dto.puntoLat,
+            puntoLon: dto.puntoLon,
+            fotoUrl: dto.fotoUrl,
+            musicaId: dto.musicaId,
+            minutosAvisoCreador: dto.minutosAvisoCreador,
+            invitados: {
+              create: invitadosIds.map((miembroId) => ({ miembroId })),
+            },
+          },
+          include: { creador: { select: { nombre: true } } },
+        }),
+    );
 
     if (invitadosIds.length > 0) {
       await this.notificacionesPushService.enviarAMiembros(invitadosIds, {
@@ -168,22 +176,39 @@ export class CalendarioService {
       );
     }
 
-    const actualizada = await this.prisma.actividadCalendario.update({
-      where: { id: actividadId },
-      data: {
-        categoria: dto.categoria,
-        titulo: dto.titulo,
-        descripcion: dto.descripcion,
-        fecha: dto.fecha,
-        hora: dto.hora,
-        puntoEncuentro: dto.puntoEncuentro,
-        puntoLat: dto.puntoLat,
-        puntoLon: dto.puntoLon,
-        fotoUrl: dto.fotoUrl,
-        musicaId: dto.musicaId,
-        minutosAvisoCreador: dto.minutosAvisoCreador,
+    const actualizada = await publicarConArchivos(
+      this.prisma,
+      {
+        urls: [dto.fotoUrl],
+        dueno: miembroId,
+        actuales: async (db) => {
+          const vigente = await db.actividadCalendario.findUnique({
+            where: { id: actividadId },
+          });
+          if (!vigente) {
+            throw new NotFoundException('Actividad no encontrada.');
+          }
+          return [vigente.fotoUrl];
+        },
       },
-    });
+      (db) =>
+        db.actividadCalendario.update({
+          where: { id: actividadId },
+          data: {
+            categoria: dto.categoria,
+            titulo: dto.titulo,
+            descripcion: dto.descripcion,
+            fecha: dto.fecha,
+            hora: dto.hora,
+            puntoEncuentro: dto.puntoEncuentro,
+            puntoLat: dto.puntoLat,
+            puntoLon: dto.puntoLon,
+            fotoUrl: dto.fotoUrl,
+            musicaId: dto.musicaId,
+            minutosAvisoCreador: dto.minutosAvisoCreador,
+          },
+        }),
+    );
 
     if (dto.invitadosIds) {
       const nuevosIds = Array.from(new Set(dto.invitadosIds)).filter(
@@ -265,7 +290,7 @@ export class CalendarioService {
       where: { id: actividad.id },
     });
     if (actividad.fotoUrl) {
-      await borrarArchivoSubido(actividad.fotoUrl);
+      await borrarArchivoSiNadieLoUsa(this.prisma, actividad.fotoUrl);
     }
   }
 

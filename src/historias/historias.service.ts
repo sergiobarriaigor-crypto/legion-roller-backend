@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -8,7 +9,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CrearHistoriaDto } from './dto/crear-historia.dto';
 import { HistoriasGateway } from './historias.gateway';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
-import { borrarArchivoSubido } from '../common/uploads-fs.util';
+import {
+  borrarArchivoSiNadieLoUsa,
+  publicarConArchivos,
+} from '../common/archivos-en-uso';
+import { leerDireccion } from '../common/uploads-fs.util';
 
 const HORAS_VIGENCIA_HISTORIA = 24;
 const MAX_HISTORIAS_ACTIVAS = 10;
@@ -219,26 +224,37 @@ export class HistoriasService {
       }
     }
 
-    const historia = await this.prisma.historia.create({
-      data: {
-        ...datosHistoria,
-        autorId,
-        menciones: menciones?.length
-          ? {
-              create: menciones.map((m) => ({
-                miembroId: m.miembroId,
-                x: m.x,
-                y: m.y,
-                escala: m.escala ?? 1,
-              })),
-            }
-          : undefined,
-      },
-      include: {
-        menciones: true,
-        autor: { select: { nombre: true } },
-      },
-    });
+    // La música es una pista del catálogo de la app, nunca un archivo subido.
+    if (dto.musicaUrl && leerDireccion(dto.musicaUrl).tipo !== 'externa') {
+      throw new BadRequestException('La música elegida no es válida');
+    }
+    const urls = [dto.mediaUrl, ...this.urlsDeStickers(dto.fotosSticker)];
+
+    const historia = await publicarConArchivos(
+      this.prisma,
+      { urls, dueno: autorId },
+      (db) =>
+        db.historia.create({
+          data: {
+            ...datosHistoria,
+            autorId,
+            menciones: menciones?.length
+              ? {
+                  create: menciones.map((m) => ({
+                    miembroId: m.miembroId,
+                    x: m.x,
+                    y: m.y,
+                    escala: m.escala ?? 1,
+                  })),
+                }
+              : undefined,
+          },
+          include: {
+            menciones: true,
+            autor: { select: { nombre: true } },
+          },
+        }),
+    );
 
     const idsMencionados = (menciones ?? [])
       .map((m) => m.miembroId)
@@ -437,11 +453,26 @@ export class HistoriasService {
     return { vista: true };
   }
 
+  private urlsDeStickers(fotosSticker?: string): string[] {
+    if (!fotosSticker) return [];
+    let lista: unknown;
+    try {
+      lista = JSON.parse(fotosSticker);
+    } catch {
+      lista = null;
+    }
+    if (!Array.isArray(lista)) {
+      throw new BadRequestException('Las fotos sticker no son válidas');
+    }
+    return lista
+      .map((s: unknown) => (s as { url?: unknown } | null)?.url)
+      .filter((u): u is string => typeof u === 'string');
+  }
+
   // mediaUrl siempre apunta a /uploads/; fotosSticker es un JSON opaco de
   // {url,x,y,escala,rotacion}[] con más fotos subidas aparte. musicaUrl NO
   // se incluye: es una pista del catálogo propio en /public/musica, no un
-  // archivo subido por el usuario (borrarArchivoSubido la ignora igual por
-  // no ser /uploads/, pero mejor ni pasarla).
+  // archivo subido por el usuario.
   private urlsArchivosHistoria(historia: {
     mediaUrl: string;
     fotosSticker: string | null;
@@ -476,7 +507,7 @@ export class HistoriasService {
     await this.prisma.ecoHistoria.deleteMany({ where: { historiaId: id } });
     await this.prisma.historia.delete({ where: { id } });
     for (const url of this.urlsArchivosHistoria(historia)) {
-      await borrarArchivoSubido(url);
+      await borrarArchivoSiNadieLoUsa(this.prisma, url);
     }
     return { mensaje: 'Historia eliminada' };
   }
@@ -512,7 +543,7 @@ export class HistoriasService {
 
     for (const historia of vencidas) {
       for (const url of this.urlsArchivosHistoria(historia)) {
-        await borrarArchivoSubido(url);
+        await borrarArchivoSiNadieLoUsa(this.prisma, url);
       }
     }
     return ids.length;

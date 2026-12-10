@@ -8,7 +8,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { MensajeDto } from './dto/mensaje.dto';
 import { ChatGateway } from './chat.gateway';
 import { ChatPresenceService } from './chat-presence.service';
-import { borrarArchivoSubido } from '../common/uploads-fs.util';
+import {
+  borrarArchivoSiNadieLoUsa,
+  copiarConArchivo,
+  type Db,
+  publicarConArchivos,
+} from '../common/archivos-en-uso';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
 
 const LARGO_PREVIA_PUSH = 80;
@@ -408,8 +413,10 @@ export class ChatService {
       }
     }
 
-    const [mensaje, totalMiembros] = await Promise.all([
-      this.prisma.mensajeChat.create({
+    // Un reenvío es una copia del servidor; todo lo demás lo envía el teléfono
+    // y debe tener permiso sobre el adjunto.
+    const crear = (db: Db) =>
+      db.mensajeChat.create({
         data: {
           sala,
           autorId,
@@ -450,7 +457,24 @@ export class ChatService {
             },
           },
         },
-      }),
+      });
+
+    const [mensaje, totalMiembros] = await Promise.all([
+      reenviadoDeId
+        ? copiarConArchivo(
+            this.prisma,
+            dto.adjuntoUrl,
+            (db) =>
+              db.mensajeChat.findUnique({
+                where: { id: reenviadoDeId },
+              }),
+            crear,
+          )
+        : publicarConArchivos(
+            this.prisma,
+            { urls: [dto.adjuntoUrl], dueno: autorId },
+            crear,
+          ),
       this.prisma.miembro.count(),
     ]);
 
@@ -577,21 +601,6 @@ export class ChatService {
     return { emoji: emojiFinal };
   }
 
-  // Un mensaje reenviado copia adjuntoUrl a su propia fila (reenviarMensaje),
-  // así que 2 mensajes distintos pueden apuntar al mismo archivo físico. Solo
-  // se borra el archivo cuando, tras el borrado en BD, ya ningún mensaje vivo
-  // (original ni reenviado) lo sigue referenciando.
-  private async borrarArchivoSiNoSeUsa(
-    adjuntoUrl: string | null,
-  ): Promise<void> {
-    if (!adjuntoUrl) return;
-    const enUso = await this.prisma.mensajeChat.count({
-      where: { adjuntoUrl },
-    });
-    if (enUso > 0) return;
-    await borrarArchivoSubido(adjuntoUrl);
-  }
-
   async eliminarMensaje(
     mensajeId: number,
     miembroId: number,
@@ -646,7 +655,7 @@ export class ChatService {
       await this.prisma.encuestaChat.delete({ where: { id: encuesta.id } });
     }
     await this.prisma.mensajeChat.delete({ where: { id: mensajeId } });
-    await this.borrarArchivoSiNoSeUsa(mensaje.adjuntoUrl);
+    await borrarArchivoSiNadieLoUsa(this.prisma, mensaje.adjuntoUrl);
 
     this.gateway.emitir(mensaje.sala, 'chat:mensaje-eliminado', {
       mensajeId,
@@ -927,7 +936,7 @@ export class ChatService {
     }
     await this.prisma.mensajeChat.deleteMany({ where: { id: { in: ids } } });
     for (const url of urlsAdjuntos) {
-      await this.borrarArchivoSiNoSeUsa(url);
+      await borrarArchivoSiNadieLoUsa(this.prisma, url);
     }
 
     return ids.length;
