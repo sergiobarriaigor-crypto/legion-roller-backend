@@ -17,6 +17,7 @@ import { NotificacionesPushModule } from './notificaciones-push/notificaciones-p
 import { ClimaModule } from './clima/clima.module';
 import { CalendarioModule } from './calendario/calendario.module';
 import { FlyoverModule } from './flyover/flyover.module';
+import { ReportesModule } from './reportes/reportes.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { FlyoverModule } from './flyover/flyover.module';
     ClimaModule,
     CalendarioModule,
     FlyoverModule,
+    ReportesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

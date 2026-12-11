@@ -49,6 +49,9 @@ model Miembro {
   estadoTexto String?
   estadoSetAt DateTime?
 
+  // Reportes de Modo Roller: aceptación de las normas de la comunidad.
+  normasAceptadasEn DateTime?
+
   // Ajuste post-Fase 11: foto de perfil circular, mostrada en el mapa mientras comparte ubicación
   fotoUrl String?
 
@@ -1005,4 +1008,76 @@ model InvitacionActividad {
   actualizadoEn DateTime            @updatedAt
 
   @@unique([actividadId, miembroId])
+}
+
+// Reportes comunitarios de Modo Roller. Nada se borra: se archiva, y cada
+// cambio queda en EventoReporte. Las coordenadas no se enlazan con recorridos.
+model ReporteVia {
+  id           Int      @id @default(autoincrement())
+  autorId      Int
+  tipo         String
+  gravedad     String? // leve | cuidado | peligro (null en "excelente")
+  lat          Float
+  lon          Float
+  comentario   String?  @db.VarChar(140)
+  estado       String   @default("sin_confirmar") // sin_confirmar | confirmado | oculto | archivado
+  causaArchivo String? // vencido | resuelto | autor | moderacion
+  creadoEn     DateTime @default(now())
+  // Creación, última confirmación o restauración: desde aquí corre la vigencia.
+  renovadoEn   DateTime @default(now())
+  vigenteHasta DateTime
+
+  votos   VotoReporte[]
+  eventos EventoReporte[]
+
+  @@index([lat, lon])
+  @@index([estado, vigenteHasta])
+  @@index([autorId, creadoEn])
+}
+
+// Una fila por persona y reporte: impide confirmar dos veces.
+model VotoReporte {
+  reporteId  Int
+  miembroId  Int
+  confirmoEn DateTime?
+  yaNoEstaEn DateTime?
+  ocultadoEn DateTime? // "Ocultar este reporte", solo para esa persona
+
+  reporte ReporteVia @relation(fields: [reporteId], references: [id])
+
+  @@id([reporteId, miembroId])
+  @@index([miembroId])
+}
+
+// Historial de solo agregar.
+model EventoReporte {
+  id        Int      @id @default(autoincrement())
+  reporteId Int
+  actorId   Int? // null = sistema
+  accion    String
+  motivo    String?
+  creadoEn  DateTime @default(now())
+
+  reporte ReporteVia @relation(fields: [reporteId], references: [id])
+
+  @@index([reporteId, creadoEn])
+}
+
+// Común a toda la app (hoy solo la usan los reportes). Nunca oculta nada sola.
+model Denuncia {
+  id            Int       @id @default(autoincrement())
+  contenidoTipo String
+  contenidoId   Int
+  denuncianteId Int
+  denunciadoId  Int
+  motivo        String
+  copia         Json
+  estado        String    @default("pendiente") // pendiente | resuelta
+  resueltaPorId Int?
+  resolucion    String?
+  creadaEn      DateTime  @default(now())
+  resueltaEn    DateTime?
+
+  @@unique([contenidoTipo, contenidoId, denuncianteId])
+  @@index([estado, contenidoTipo])
 }
