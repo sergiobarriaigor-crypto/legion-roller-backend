@@ -91,6 +91,7 @@ async function usosDe(db: Db, nombre: string): Promise<Dueno[]> {
     publicaciones,
     actividades,
     videos,
+    reportes,
   ] = await Promise.all([
     db.miembro.findMany({
       where: { fotoUrl: mencionado },
@@ -133,6 +134,10 @@ async function usosDe(db: Db, nombre: string): Promise<Dueno[]> {
       where: { videoUrl: mencionado },
       select: { miembroId: true, videoUrl: true },
     }),
+    db.reporteVia.findMany({
+      where: { OR: [{ fotoUrl: mencionado }, { fotoMiniUrl: mencionado }] },
+      select: { autorId: true, fotoUrl: true, fotoMiniUrl: true },
+    }),
   ]);
 
   const usos: Dueno[] = [];
@@ -149,6 +154,7 @@ async function usosDe(db: Db, nombre: string): Promise<Dueno[]> {
   for (const p of publicaciones) anotar('publicacion', p.fotos);
   for (const a of actividades) anotar(a.creadorId, a.fotoUrl);
   for (const v of videos) anotar(v.miembroId, v.videoUrl);
+  for (const r of reportes) anotar(r.autorId, r.fotoUrl, r.fotoMiniUrl);
   return usos;
 }
 

@@ -94,10 +94,9 @@ export function crearBase() {
         return { ...Object.assign(f, sinUndefined(data)) };
       },
       updateMany: async ({ where, data }: Fila) => {
-        for (const f of filas.filter((x) => coincide(x, where))) {
-          Object.assign(f, sinUndefined(data));
-        }
-        return {};
+        const afectadas = filas.filter((x) => coincide(x, where));
+        for (const f of afectadas) Object.assign(f, sinUndefined(data));
+        return { count: afectadas.length };
       },
       delete: async ({ where }: Fila) => quitar(where)[0],
       deleteMany: async ({ where }: Fila) => ({ count: quitar(where).length }),

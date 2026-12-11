@@ -15,5 +15,9 @@ export class ReportesVencimientoScheduler {
     if (cantidad > 0) {
       this.logger.log(`Reportes vencidos archivados: ${cantidad}`);
     }
+    const fotos = await this.reportes.borrarFotosVencidas();
+    if (fotos > 0) {
+      this.logger.log(`Fotos de reportes borradas por plazo: ${fotos}`);
+    }
   }
 }

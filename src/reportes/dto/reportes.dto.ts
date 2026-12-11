@@ -39,12 +39,17 @@ export class CrearReporteDto {
   @IsNumber() @IsLongitude() posLon: number;
 
   @IsOptional() @IsString() @MaxLength(140) comentario?: string;
+
+  // Foto de respaldo opcional: direcciones de /uploads, ya achicadas. Van las dos.
+  @IsOptional() @IsString() @MaxLength(300) fotoMiniUrl?: string;
+  @IsOptional() @IsString() @MaxLength(300) fotoUrl?: string;
 }
 
 export class DenunciarReporteDto {
   @IsIn([
     'La información es falsa',
     'Contenido ofensivo',
+    'Foto inapropiada',
     'Está duplicado',
     'Muestra datos de otra persona',
   ])

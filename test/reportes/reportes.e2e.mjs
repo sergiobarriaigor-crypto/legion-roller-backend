@@ -5,6 +5,9 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { Client } = require('pg');
@@ -21,6 +24,7 @@ const LON = -72.9035;
 const M = 1 / 111_320;
 
 let servidor;
+let carpetaPruebas;
 let bd;
 const personas = {};
 
@@ -90,9 +94,14 @@ before(async () => {
   }
   // Claves de notificaciones desechables: sin suscripciones no se envía nada.
   const vapid = webpush.generateVAPIDKeys();
-  servidor = spawn(process.execPath, ['dist/src/main.js'], {
+  // Las fotos subidas en la prueba van a una carpeta temporal, no al proyecto.
+  carpetaPruebas = mkdtempSync(join(tmpdir(), 'reportes-e2e-'));
+  mkdirSync(join(carpetaPruebas, 'uploads'));
+  servidor = spawn(process.execPath, [join(process.cwd(), 'dist/src/main.js')], {
+    cwd: carpetaPruebas,
     env: {
       ...process.env,
+      FIRMA_ARCHIVOS_CLAVE: 'clave-solo-para-la-prueba-local-0123456789',
       DATABASE_URL: BD,
       JWT_SECRET: SECRETO,
       VAPID_PUBLIC_KEY: vapid.publicKey,
@@ -116,6 +125,10 @@ before(async () => {
 after(async () => {
   servidor?.kill();
   await bd?.end();
+  if (carpetaPruebas) {
+    await new Promise((r) => setTimeout(r, 500));
+    rmSync(carpetaPruebas, { recursive: true, force: true });
+  }
 });
 
 let bache;
@@ -347,4 +360,102 @@ test('máximo 20 reportes por persona en 24 horas', async () => {
     (await api('beto', 'POST', '/reportes', reporte('piedras', 20000))).estado,
     429,
   );
+});
+
+// ---- Foto de respaldo ----
+
+// JPEG mínimo pero estructuralmente válido; `extra` agrega bytes de relleno.
+function jpeg(extra = 0) {
+  const partes = [
+    Buffer.from([0xff, 0xd8]),
+    Buffer.from([0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00]),
+  ];
+  for (let resto = extra; resto > 0; ) {
+    const n = Math.min(resto, 60000);
+    partes.push(Buffer.from([0xff, 0xfe, (n + 2) >> 8, (n + 2) & 255]), Buffer.alloc(n, 1));
+    resto -= n;
+  }
+  partes.push(
+    Buffer.from([0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x7f, 0xff, 0xd9]),
+  );
+  return Buffer.concat(partes);
+}
+
+async function subir(quien, bytes) {
+  const form = new FormData();
+  form.append('archivo', new Blob([bytes], { type: 'image/jpeg' }), 'foto.jpg');
+  const res = await fetch(`${BASE}/uploads`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${personas[quien].token}` },
+    body: form,
+  });
+  const datos = await res.json().catch(() => null);
+  return { estado: res.status, url: datos?.url };
+}
+
+test('con foto: se guarda, se devuelve y sin foto sigue igual', async () => {
+  const mini = await subir('dani', jpeg(2000));
+  const grande = await subir('dani', jpeg(9000));
+  assert.equal(mini.estado, 201);
+  assert.equal(grande.estado, 201);
+  const r = await api(
+    'dani',
+    'POST',
+    '/reportes',
+    reporte('rejilla', 15000, { fotoMiniUrl: mini.url, fotoUrl: grande.url }),
+  );
+  assert.equal(r.estado, 201);
+  assert.equal(r.datos.creado, true);
+  assert.equal(r.datos.reporte.fotoMini, mini.url);
+  assert.equal(r.datos.reporte.foto, grande.url);
+  const visto = await buscar('beto', r.datos.reporte.id);
+  assert.equal(visto.fotoMini, mini.url);
+  const sin = await api('dani', 'POST', '/reportes', reporte('piedras', 15100));
+  assert.equal(sin.datos.reporte.foto, null);
+  assert.equal(sin.datos.reporte.fotoMini, null);
+});
+
+test('foto: no se puede usar la de otra persona, ni una sola, ni externa', async () => {
+  const mini = await subir('dani', jpeg(2000));
+  const grande = await subir('dani', jpeg(9000));
+  const usar = (quien, norte, extra) =>
+    api(quien, 'POST', '/reportes', reporte('mojado', norte, extra));
+  // Ajena: caro intenta adjuntar lo que subió dani.
+  assert.equal(
+    (await usar('caro', 15200, { fotoMiniUrl: mini.url, fotoUrl: grande.url })).estado,
+    400,
+  );
+  // Solo una de las dos.
+  assert.equal((await usar('dani', 15300, { fotoUrl: grande.url })).estado, 400);
+  assert.equal((await usar('dani', 15300, { fotoMiniUrl: mini.url })).estado, 400);
+  // Dirección de otro servidor.
+  assert.equal(
+    (
+      await usar('dani', 15300, {
+        fotoMiniUrl: 'https://otro.test/a.jpg',
+        fotoUrl: 'https://otro.test/b.jpg',
+      })
+    ).estado,
+    400,
+  );
+  // La misma imagen para las dos.
+  assert.equal(
+    (await usar('dani', 15300, { fotoMiniUrl: mini.url, fotoUrl: mini.url })).estado,
+    400,
+  );
+  // Nada de eso dejó reportes.
+  const [{ n }] = await sql(
+    `select count(*)::int as n from "ReporteVia" where tipo='mojado' and lat > $1`,
+    [LAT + 15150 * M],
+  );
+  assert.equal(n, 0);
+});
+
+test('foto: miniatura y ampliada tienen un peso máximo', async () => {
+  const pesada = await subir('dani', jpeg(200 * 1024));
+  const normal = await subir('dani', jpeg(9000));
+  const enorme = await subir('dani', jpeg(700 * 1024));
+  const usar = (extra) => api('dani', 'POST', '/reportes', reporte('mojado', 15400, extra));
+  assert.equal((await usar({ fotoMiniUrl: pesada.url, fotoUrl: normal.url })).estado, 400);
+  assert.equal((await usar({ fotoMiniUrl: normal.url, fotoUrl: enorme.url })).estado, 400);
 });

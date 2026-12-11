@@ -7,9 +7,15 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { promises as fs } from 'node:fs';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
+import {
+  borrarArchivoSiNadieLoUsa,
+  publicarConArchivos,
+} from '../common/archivos-en-uso';
+import { leerDireccion, rutaDeArchivo } from '../common/uploads-fs.util';
 import {
   AreaDto,
   CrearReporteDto,
@@ -32,6 +38,15 @@ const TIPO_CONTENIDO = 'reporte';
 const MAXIMO_AREA_GRADOS = 2;
 const MAXIMO_EN_RESPUESTA = 400;
 
+// La foto de respaldo llega ya achicada desde el teléfono (miniatura ~320 px y
+// ampliada ~960 px). Estos topes impiden usar este camino para subir archivos
+// pesados: una miniatura normal pesa 10-25 KB y una ampliada 60-110 KB.
+const MAXIMO_MINIATURA_BYTES = 150 * 1024;
+const MAXIMO_FOTO_BYTES = 600 * 1024;
+// Días que se conserva la foto después de archivar u ocultar el reporte.
+export const DIAS_FOTO_TRAS_ARCHIVO = 30;
+const MENSAJE_FOTO = 'No se pudo usar la foto. Vuelve a elegirla.';
+
 type Reporte = Prisma.ReporteViaGetPayload<{ include: { votos: true } }>;
 
 // Lo que ve la comunidad: nunca el autor ni quiénes confirmaron.
@@ -44,6 +59,8 @@ function publico(r: Reporte, miembroId: number) {
     lat: r.lat,
     lon: r.lon,
     comentario: r.comentario,
+    fotoMini: r.fotoMiniUrl,
+    foto: r.fotoUrl,
     confirmado: r.estado === 'confirmado',
     confirmaciones: r.votos.filter((v) => v.confirmoEn).length,
     hace: hace(r.creadoEn),
@@ -167,59 +184,113 @@ export class ReportesService {
       );
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      // Dos envíos a la vez no pueden saltarse el duplicado ni el límite.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('reporte:autor'), ${miembroId}::int)`;
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('reporte:tipo'), hashtext(${tipo}))`;
-
-      // Margen en grados algo mayor que 25 m en cualquier latitud de Chile.
-      const cercanos = await tx.reporteVia.findMany({
-        where: {
-          ...this.visibles(),
-          tipo,
-          lat: { gte: dto.lat - 0.0005, lte: dto.lat + 0.0005 },
-          lon: { gte: dto.lon - 0.0008, lte: dto.lon + 0.0008 },
-        },
-        include: { votos: true },
-      });
-      const repetido = cercanos.find(
-        (r) => distanciaM(r, dto) <= RADIO_DUPLICADO_M,
+    const fotos = await this.validarFotos(dto);
+    // Con foto, el guardado pasa por el mismo control de archivos que el resto de
+    // la app (SEG-12/13): solo se adjunta lo que subió esta misma persona.
+    if (fotos) {
+      return publicarConArchivos(
+        this.prisma,
+        { urls: [fotos.fotoUrl, fotos.fotoMiniUrl], dueno: miembroId },
+        (db) => this.crearEn(db, miembroId, dto, tipo, fotos),
       );
-      if (repetido) {
-        return { creado: false, reporte: publico(repetido, miembroId) };
-      }
+    }
+    return this.prisma.$transaction((tx) =>
+      this.crearEn(tx, miembroId, dto, tipo, null),
+    );
+  }
 
-      const hoy = await tx.reporteVia.count({
-        where: {
-          autorId: miembroId,
-          creadoEn: { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
-        },
-      });
-      if (hoy >= MAXIMO_POR_DIA) {
-        throw new HttpException(
-          `Llegaste al máximo de ${MAXIMO_POR_DIA} reportes en 24 horas.`,
-          429,
-        );
+  // Las dos direcciones deben ser archivos de ESTE servidor, imágenes, y livianos.
+  private async validarFotos(
+    dto: CrearReporteDto,
+  ): Promise<{ fotoUrl: string; fotoMiniUrl: string } | null> {
+    const { fotoUrl, fotoMiniUrl } = dto;
+    if (!fotoUrl && !fotoMiniUrl) return null;
+    if (!fotoUrl || !fotoMiniUrl) throw new BadRequestException(MENSAJE_FOTO);
+    const nombres: string[] = [];
+    for (const [url, maximo] of [
+      [fotoMiniUrl, MAXIMO_MINIATURA_BYTES],
+      [fotoUrl, MAXIMO_FOTO_BYTES],
+    ] as const) {
+      const direccion = leerDireccion(url);
+      if (
+        direccion.tipo !== 'archivo' ||
+        !direccion.exacta ||
+        !/\.(jpe?g|png|webp)$/i.test(direccion.nombre)
+      ) {
+        throw new BadRequestException(MENSAJE_FOTO);
       }
+      const datos = await fs
+        .stat(rutaDeArchivo(direccion.nombre))
+        .catch(() => null);
+      if (!datos || datos.size > maximo) {
+        throw new BadRequestException(MENSAJE_FOTO);
+      }
+      nombres.push(direccion.nombre.toLowerCase());
+    }
+    if (nombres[0] === nombres[1]) throw new BadRequestException(MENSAJE_FOTO);
+    return { fotoUrl, fotoMiniUrl };
+  }
 
-      const ahora = new Date();
-      const nuevo = await tx.reporteVia.create({
-        data: {
-          autorId: miembroId,
-          tipo,
-          gravedad: tipo === 'excelente' ? null : dto.gravedad,
-          lat: dto.lat,
-          lon: dto.lon,
-          comentario: dto.comentario?.trim() || null,
-          creadoEn: ahora,
-          renovadoEn: ahora,
-          vigenteHasta: vigenteHasta(tipo, ahora),
-          eventos: { create: { actorId: miembroId, accion: 'creado' } },
-        },
-        include: { votos: true },
-      });
-      return { creado: true, reporte: publico(nuevo, miembroId) };
+  private async crearEn(
+    tx: Prisma.TransactionClient,
+    miembroId: number,
+    dto: CrearReporteDto,
+    tipo: TipoReporte,
+    fotos: { fotoUrl: string; fotoMiniUrl: string } | null,
+  ) {
+    // Dos envíos a la vez no pueden saltarse el duplicado ni el límite.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('reporte:autor'), ${miembroId}::int)`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('reporte:tipo'), hashtext(${tipo}))`;
+
+    // Margen en grados algo mayor que 25 m en cualquier latitud de Chile.
+    const cercanos = await tx.reporteVia.findMany({
+      where: {
+        ...this.visibles(),
+        tipo,
+        lat: { gte: dto.lat - 0.0005, lte: dto.lat + 0.0005 },
+        lon: { gte: dto.lon - 0.0008, lte: dto.lon + 0.0008 },
+      },
+      include: { votos: true },
     });
+    const repetido = cercanos.find(
+      (r) => distanciaM(r, dto) <= RADIO_DUPLICADO_M,
+    );
+    if (repetido) {
+      return { creado: false, reporte: publico(repetido, miembroId) };
+    }
+
+    const hoy = await tx.reporteVia.count({
+      where: {
+        autorId: miembroId,
+        creadoEn: { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      },
+    });
+    if (hoy >= MAXIMO_POR_DIA) {
+      throw new HttpException(
+        `Llegaste al máximo de ${MAXIMO_POR_DIA} reportes en 24 horas.`,
+        429,
+      );
+    }
+
+    const ahora = new Date();
+    const nuevo = await tx.reporteVia.create({
+      data: {
+        autorId: miembroId,
+        tipo,
+        gravedad: tipo === 'excelente' ? null : dto.gravedad,
+        lat: dto.lat,
+        lon: dto.lon,
+        comentario: dto.comentario?.trim() || null,
+        fotoUrl: fotos?.fotoUrl ?? null,
+        fotoMiniUrl: fotos?.fotoMiniUrl ?? null,
+        creadoEn: ahora,
+        renovadoEn: ahora,
+        vigenteHasta: vigenteHasta(tipo, ahora),
+        eventos: { create: { actorId: miembroId, accion: 'creado' } },
+      },
+      include: { votos: true },
+    });
+    return { creado: true, reporte: publico(nuevo, miembroId) };
   }
 
   // Toma la fila del reporte para que dos votos a la vez no se pisen.
@@ -446,6 +517,8 @@ export class ReportesService {
         lat: r.lat,
         lon: r.lon,
         comentario: r.comentario,
+        fotoMini: r.fotoMiniUrl,
+        foto: r.fotoUrl,
         estado: vencido ? 'archivado' : r.estado,
         causaArchivo: vencido ? 'vencido' : r.causaArchivo,
         confirmaciones: r.votos.filter((v) => v.confirmoEn).length,
@@ -583,6 +656,67 @@ export class ReportesService {
       await this.prisma.eventoReporte.create({
         data: { reporteId: id, accion: 'archivado', motivo: 'vencido' },
       });
+    }
+    return total;
+  }
+
+  // La foto se conserva DIAS_FOTO_TRAS_ARCHIVO días después de que el reporte
+  // se archiva u oculta (así un moderador aún puede revisarla o restaurarlo con
+  // ella). Pasado ese plazo se borra la foto; el reporte y su historial quedan.
+  // Un reporte restaurado conserva su foto: cuenta desde el último cambio.
+  async borrarFotosVencidas() {
+    const limite = new Date(
+      Date.now() - DIAS_FOTO_TRAS_ARCHIVO * 24 * 60 * 60 * 1000,
+    );
+    const candidatos = await this.prisma.reporteVia.findMany({
+      where: {
+        fotoUrl: { not: null },
+        estado: { in: ['archivado', 'oculto'] },
+      },
+      select: {
+        id: true,
+        fotoUrl: true,
+        fotoMiniUrl: true,
+        eventos: {
+          where: { accion: { in: ['archivado', 'ocultado', 'restaurado'] } },
+          orderBy: { id: 'desc' },
+          take: 1,
+          select: { accion: true, creadoEn: true },
+        },
+      },
+      take: 200,
+    });
+    let total = 0;
+    for (const r of candidatos) {
+      const ultimo = r.eventos[0];
+      if (
+        !ultimo ||
+        ultimo.accion === 'restaurado' ||
+        ultimo.creadoEn > limite
+      ) {
+        continue;
+      }
+      // Primero se quita la dirección del registro; luego el archivo, que solo
+      // se borra si nadie más lo usa.
+      const { count } = await this.prisma.reporteVia.updateMany({
+        where: {
+          id: r.id,
+          fotoUrl: r.fotoUrl,
+          estado: { in: ['archivado', 'oculto'] },
+        },
+        data: { fotoUrl: null, fotoMiniUrl: null },
+      });
+      if (!count) continue;
+      total += 1;
+      await this.prisma.eventoReporte.create({
+        data: {
+          reporteId: r.id,
+          accion: 'foto_borrada',
+          motivo: 'plazo cumplido',
+        },
+      });
+      await borrarArchivoSiNadieLoUsa(this.prisma, r.fotoMiniUrl);
+      await borrarArchivoSiNadieLoUsa(this.prisma, r.fotoUrl);
     }
     return total;
   }

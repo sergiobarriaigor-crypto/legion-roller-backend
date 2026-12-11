@@ -1026,6 +1026,10 @@ model ReporteVia {
   // Creación, última confirmación o restauración: desde aquí corre la vigencia.
   renovadoEn   DateTime @default(now())
   vigenteHasta DateTime
+  // Foto de respaldo opcional (ya achicada en el teléfono): miniatura y ampliada.
+  // Se borran 30 días después de que el reporte se archiva u oculta.
+  fotoMiniUrl  String?
+  fotoUrl      String?
 
   votos   VotoReporte[]
   eventos EventoReporte[]
