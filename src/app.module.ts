@@ -18,6 +18,7 @@ import { ClimaModule } from './clima/clima.module';
 import { CalendarioModule } from './calendario/calendario.module';
 import { FlyoverModule } from './flyover/flyover.module';
 import { ReportesModule } from './reportes/reportes.module';
+import { RutasComunidadModule } from './rutas-comunidad/rutas-comunidad.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { ReportesModule } from './reportes/reportes.module';
     CalendarioModule,
     FlyoverModule,
     ReportesModule,
+    RutasComunidadModule,
   ],
   controllers: [AppController],
   providers: [AppService],

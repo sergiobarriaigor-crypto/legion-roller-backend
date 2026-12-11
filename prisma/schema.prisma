@@ -1085,3 +1085,88 @@ model Denuncia {
   @@unique([contenidoTipo, contenidoId, denuncianteId])
   @@index([estado, contenidoTipo])
 }
+
+// Rutas de la comunidad (solo Modo Roller). Es una COPIA recortada del trazado de
+// un recorrido: no se enlaza con Recorrido, así que retirarla o borrar el
+// recorrido no afecta a ninguno de los dos. Nada aparece en el mapa sin que un
+// Admin la apruebe.
+model RutaComunidad {
+  id              Int       @id @default(autoincrement())
+  autorId         Int
+  recorridoId     Int // solo para impedir publicar dos veces el mismo recorrido
+  nombre          String    @db.VarChar(80)
+  descripcion     String    @db.VarChar(600)
+  dificultad      String // principiante | intermedio | avanzado
+  superficie      String // asfalto | concreto | adoquin | mixto | otra
+  recomendaciones String    @db.VarChar(600)
+  distanciaKm     Float
+  // Trazado ya recortado en el servidor: JSON [[lat, lon], ...]. Nunca se
+  // guarda ni se entrega el inicio y el final reales.
+  puntos          String
+  resumen         String // el mismo trazado muy simplificado, para dibujar el mapa
+  centroLat       Float
+  centroLon       Float
+  ocultoInicioM   Int
+  ocultoFinM      Int
+  fotoMiniUrl     String?
+  fotoUrl         String?
+  estado          String    @default("pendiente") // pendiente | aprobada | correccion | rechazada | retirada
+  mensajeAdmin    String?   @db.VarChar(300)
+  revisadaPorId   Int?
+  revisadaEn      DateTime?
+  aprobadaEn      DateTime?
+  creadaEn        DateTime  @default(now())
+  actualizadaEn   DateTime  @updatedAt
+
+  valoraciones ValoracionRuta[]
+  favoritos    FavoritoRuta[]
+  eventos      EventoRutaComunidad[]
+
+  @@index([autorId, estado])
+  @@index([estado])
+  @@index([recorridoId])
+}
+
+// Una por persona y ruta; el autor no puede valorar la suya.
+model ValoracionRuta {
+  id            Int      @id @default(autoincrement())
+  rutaId        Int
+  autorId       Int
+  estrellas     Int // 1 a 5
+  satisfaccion  Int // 1 a 5 (muy insatisfecho a muy satisfecho)
+  comentario    String?  @db.VarChar(500)
+  oculto        Boolean  @default(false)
+  motivoOculto  String?  @db.VarChar(200)
+  creadaEn      DateTime @default(now())
+  actualizadaEn DateTime @updatedAt
+
+  ruta RutaComunidad @relation(fields: [rutaId], references: [id])
+
+  @@unique([rutaId, autorId])
+  @@index([autorId])
+}
+
+model FavoritoRuta {
+  rutaId    Int
+  miembroId Int
+  creadoEn  DateTime @default(now())
+
+  ruta RutaComunidad @relation(fields: [rutaId], references: [id])
+
+  @@id([rutaId, miembroId])
+  @@index([miembroId])
+}
+
+// Historial de solo agregar.
+model EventoRutaComunidad {
+  id       Int      @id @default(autoincrement())
+  rutaId   Int
+  actorId  Int? // null = sistema
+  accion   String
+  motivo   String?
+  creadoEn DateTime @default(now())
+
+  ruta RutaComunidad @relation(fields: [rutaId], references: [id])
+
+  @@index([rutaId, creadoEn])
+}
