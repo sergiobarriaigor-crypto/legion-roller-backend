@@ -6,11 +6,26 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
-import { randomBytes } from 'crypto';
+import { randomBytes, randomInt } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { RegistroDto } from './dto/registro.dto';
 import { publicarFotoDeRegistro } from '../common/archivos-en-uso';
+
+// Sin caracteres que se confunden al dictarlos (0/O, 1/l/I). Lleva siempre al
+// menos una mayúscula para cumplir la misma regla que las claves normales.
+const LETRAS_CLAVE_TEMPORAL =
+  'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+
+function generarClaveTemporal(): string {
+  const letra = () =>
+    LETRAS_CLAVE_TEMPORAL[randomInt(LETRAS_CLAVE_TEMPORAL.length)];
+  const trozo = () => Array.from({ length: 4 }, letra).join('');
+  for (;;) {
+    const clave = `${trozo()}-${trozo()}`;
+    if (/[A-Z]/.test(clave)) return clave;
+  }
+}
 
 @Injectable()
 export class AuthService {
@@ -103,7 +118,10 @@ export class AuthService {
       );
     }
 
-    return this.firmarToken(miembro);
+    return {
+      ...this.firmarToken(miembro),
+      debeCambiarClave: miembro.debeCambiarClave,
+    };
   }
 
   async registrar(dto: RegistroDto) {
@@ -249,6 +267,47 @@ export class AuthService {
       data: { bloqueadoHasta: null, bloqueadoMotivo: null },
     });
     return { mensaje: 'Miembro desbloqueado' };
+  }
+
+  // Para quien olvidó su clave: el admin genera una temporal (se muestra una
+  // sola vez; en la base queda solo el hash). Al entrar con ella, la persona
+  // debe elegir una propia (ver cambiarClaveTemporal).
+  async restablecerClave(id: number) {
+    const miembro = await this.prisma.miembro.findUnique({ where: { id } });
+    if (!miembro || miembro.rol === 'admin' || miembro.eliminadoEn) {
+      throw new ForbiddenException(
+        'No se puede restablecer la clave de este miembro.',
+      );
+    }
+    const claveTemporal = generarClaveTemporal();
+    await this.prisma.miembro.update({
+      where: { id },
+      data: {
+        passwordHash: await bcrypt.hash(claveTemporal, 10),
+        debeCambiarClave: true,
+      },
+    });
+    return { claveTemporal };
+  }
+
+  // Solo sirve mientras la cuenta tiene una clave temporal: no es un cambio de
+  // clave general (ese pediría la clave actual).
+  async cambiarClaveTemporal(id: number, claveNueva: string) {
+    const miembro = await this.prisma.miembro.findUnique({ where: { id } });
+    if (!miembro || !miembro.debeCambiarClave) {
+      throw new ForbiddenException('No tienes una clave temporal por cambiar.');
+    }
+    if (await bcrypt.compare(claveNueva, miembro.passwordHash)) {
+      throw new ConflictException('Elige una clave distinta a la temporal.');
+    }
+    await this.prisma.miembro.update({
+      where: { id },
+      data: {
+        passwordHash: await bcrypt.hash(claveNueva, 10),
+        debeCambiarClave: false,
+      },
+    });
+    return { mensaje: 'Clave actualizada' };
   }
 
   // Anonimiza en vez de borrar: el contenido ya publicado (posts, mensajes,

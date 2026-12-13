@@ -15,6 +15,7 @@ import { RegistroDto } from './dto/registro.dto';
 import { AprobarSolicitudDto } from './dto/aprobar-solicitud.dto';
 import { CambiarCategoriaDto } from './dto/cambiar-categoria.dto';
 import { BloquearMiembroDto } from './dto/bloquear-miembro.dto';
+import { CambiarClaveDto } from './dto/cambiar-clave.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
@@ -95,6 +96,22 @@ export class AuthController {
   @Post('miembros/:id/desbloquear')
   desbloquear(@Param('id', ParseIntPipe) id: number) {
     return this.authService.desbloquearMiembro(id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  @Post('miembros/:id/restablecer-clave')
+  restablecerClave(@Param('id', ParseIntPipe) id: number) {
+    return this.authService.restablecerClave(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('cambiar-clave')
+  cambiarClave(
+    @Req() req: { user: { id: number } },
+    @Body() dto: CambiarClaveDto,
+  ) {
+    return this.authService.cambiarClaveTemporal(req.user.id, dto.claveNueva);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

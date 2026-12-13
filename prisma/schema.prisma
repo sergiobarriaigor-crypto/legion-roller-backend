@@ -23,6 +23,9 @@ model Miembro {
   correo       String   @unique
   fechaNacimiento DateTime?
   passwordHash String
+  // true mientras la clave es una temporal creada por un admin (ver
+  // restablecerClave en auth.service.ts): al entrar debe elegir una propia.
+  debeCambiarClave Boolean @default(false)
   ciudad       String?
   rol          String   @default("usuario") // "usuario" | "admin"
   createdAt    DateTime @default(now())
