@@ -1,10 +1,12 @@
 import {
   ArrayMaxSize,
   IsArray,
+  IsIn,
   IsOptional,
   IsString,
   IsUrl,
 } from 'class-validator';
+import { CATEGORIAS_EMPRENDEDOR, CIUDADES_EMPRENDEDOR } from '../categorias';
 
 export class FichaEmprendedorDto {
   @IsString()
@@ -12,6 +14,16 @@ export class FichaEmprendedorDto {
 
   @IsString()
   rubro: string;
+
+  // Opcionales para no romper versiones anteriores de la app: si no vienen, la
+  // ficha conserva la categoría y la ciudad que ya tenía.
+  @IsOptional()
+  @IsIn(CATEGORIAS_EMPRENDEDOR)
+  categoria?: string;
+
+  @IsOptional()
+  @IsIn(CIUDADES_EMPRENDEDOR)
+  ciudad?: string;
 
   @IsString()
   descripcion: string;

@@ -39,6 +39,8 @@ export class EmprendedoresService {
     miembro: { nombre: string; fotoUrl: string | null };
     nombreNegocio: string;
     rubro: string;
+    categoria: string | null;
+    ciudad: string | null;
     descripcion: string;
     contacto: string | null;
     ubicacion: string | null;
@@ -59,6 +61,8 @@ export class EmprendedoresService {
       duenioFotoUrl: e.miembro.fotoUrl,
       nombreNegocio: e.nombreNegocio,
       rubro: e.rubro,
+      categoria: e.categoria,
+      ciudad: e.ciudad,
       descripcion: e.descripcion,
       contacto: e.contacto,
       ubicacion: e.ubicacion,

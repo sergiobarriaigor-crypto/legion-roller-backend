@@ -498,7 +498,9 @@ model Emprendedor {
   miembroId     Int      @unique
   miembro       Miembro  @relation(fields: [miembroId], references: [id])
   nombreNegocio String
-  rubro         String
+  rubro         String // detalle libre que escribe la persona (se muestra en la tarjeta)
+  categoria     String? // clave de la lista fija (ver emprendedores/categorias.ts); null = "otros"
+  ciudad        String? // clave de la lista fija (ver emprendedores/categorias.ts); null = sin ciudad
   descripcion   String
   contacto      String?
   ubicacion     String?
