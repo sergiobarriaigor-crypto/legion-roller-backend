@@ -61,6 +61,9 @@ const TIMEOUT_FRAME_MS = 25_000;
 // Con el total acotado, el peor caso queda en MAX_TIMEOUTS_TOTALES *
 // TIMEOUT_FRAME_MS de espera perdida como mucho, en vez de sin límite.
 const MAX_TIMEOUTS_TOTALES = 8;
+// Del avance total, la captura de cuadros ocupa de 0 a este valor; el resto
+// es codificar el mp4 con ffmpeg (que no informa su avance) hasta el 100 final.
+const PORCENTAJE_CAPTURA_COMPLETA = 90;
 // Red de seguridad para la codificación de ffmpeg -- ver -preset ultrafast
 // más abajo para el fix real (CPU/memoria), esto es solo para que un
 // cuelgue por otra causa termine en error en vez de para siempre. Subido de
@@ -110,7 +113,10 @@ export class FlyoverRenderService {
         job.estilo,
         job.recorrido.distanciaKm,
         job.recorrido.duracionSeg,
+        (porcentaje) => this.guardarProgreso(videoFlyoverId, porcentaje),
       );
+      // Cuadros listos: lo que falta es codificar el mp4 (ffmpeg no informa avance).
+      await this.guardarProgreso(videoFlyoverId, PORCENTAJE_CAPTURA_COMPLETA);
 
       const nombreArchivo = `${Date.now()}-${Math.round(Math.random() * 1e9)}.mp4`;
       const rutaFinal = join(process.cwd(), 'uploads', nombreArchivo);
@@ -122,7 +128,7 @@ export class FlyoverRenderService {
 
       await this.prisma.videoFlyover.update({
         where: { id: videoFlyoverId },
-        data: { estado: 'listo', videoUrl, duracionSeg },
+        data: { estado: 'listo', videoUrl, duracionSeg, progreso: 100 },
       });
 
       await this.notificacionesPushService.enviarAMiembros([job.miembroId], {
@@ -153,6 +159,18 @@ export class FlyoverRenderService {
     }
   }
 
+  // El avance es informativo: si falla escribirlo no debe tumbar el video.
+  // Además actualiza actualizadoEn, así un job que sí avanza no se confunde
+  // con uno atascado en recuperarJobsAtascados.
+  private async guardarProgreso(
+    videoFlyoverId: number,
+    progreso: number,
+  ): Promise<void> {
+    await this.prisma.videoFlyover
+      .update({ where: { id: videoFlyoverId }, data: { progreso } })
+      .catch(() => {});
+  }
+
   private async capturarFrames(
     puntos: PuntoGps[],
     keyframes: ReturnType<typeof calcularKeyframesFlyover>,
@@ -160,6 +178,7 @@ export class FlyoverRenderService {
     estilo: string,
     distanciaKm: number,
     duracionSegReal: number,
+    onProgreso: (porcentaje: number) => Promise<void>,
   ): Promise<void> {
     const puerto = process.env.PORT ?? 4000;
     const navegador = await puppeteer.launch({
@@ -259,6 +278,7 @@ export class FlyoverRenderService {
       // acota el peor caso a MAX_TIMEOUTS_TOTALES * TIMEOUT_FRAME_MS de
       // espera perdida como mucho, en vez de sin límite.
       let timeoutsTotales = 0;
+      let ultimoPorcentaje = 0;
       for (let i = 0; i < keyframes.length; i++) {
         try {
           await this.conTimeout(
@@ -293,6 +313,15 @@ export class FlyoverRenderService {
         await page.screenshot({
           path: join(dirTemporal, nombreFrame),
         });
+        // Avance real para la app: solo se escribe cuando sube 2 puntos o
+        // más (máximo ~45 escrituras por video, aunque tenga 1200 cuadros).
+        const porcentaje = Math.floor(
+          ((i + 1) / keyframes.length) * PORCENTAJE_CAPTURA_COMPLETA,
+        );
+        if (porcentaje >= ultimoPorcentaje + 2) {
+          ultimoPorcentaje = porcentaje;
+          await onProgreso(porcentaje);
+        }
       }
     } catch (err) {
       const mensaje = err instanceof Error ? err.message : String(err);

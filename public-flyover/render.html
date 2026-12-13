@@ -121,6 +121,19 @@
     },
     layers: [
       { id: 'satelite', type: 'raster', source: 'esri-satelite' },
+      // Sombreado de cerros (hillshade) sobre la foto: da volumen al relieve, sin
+      // cambiar la foto ni el trazado. Va debajo de las etiquetas.
+      {
+        id: 'sombra-relieve',
+        type: 'hillshade',
+        source: 'terreno-dem',
+        paint: {
+          'hillshade-exaggeration': 0.7,
+          'hillshade-shadow-color': '#0a1424',
+          'hillshade-highlight-color': '#ffffff',
+          'hillshade-accent-color': '#1a2a40',
+        },
+      },
       { id: 'etiquetas', type: 'raster', source: 'esri-etiquetas' },
     ],
     // Bajado de 1.5 a 1.0 (sin exagerar): MapLibre "envuelve" TODA capa
@@ -133,7 +146,10 @@
     // en tramos pegados al agua (reporte real: recorrido costero en Puerto
     // Montt). Sin exagerar, el error de esa malla se ve mucho menos, a costa
     // de que el relieve de los cerros se note un poco más plano.
-    terrain: { source: 'terreno-dem', exaggeration: 1.0 },
+    // Subido de 1.0 a 2.0 a pedido (relieve más marcado, más cerca del 3D de Strava),
+    // junto con el sombreado de arriba. Ojo con el zigzag costero descrito arriba: hay que
+    // revisar con un recorrido real pegado al agua antes de publicar.
+    terrain: { source: 'terreno-dem', exaggeration: 2.0 },
     // Sin esto, el horizonte de una cámara inclinada con terreno real se ve
     // con un corte duro contra el vacío -- el degradé lo disimula. Colores
     // acordes al tema navy/dorado del resto de la app.

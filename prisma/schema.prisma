@@ -294,6 +294,10 @@ model VideoFlyover {
   // se ve mejor en zonas con poca data de edificios en OpenStreetMap, como
   // Puerto Montt/Puerto Varas).
   estilo      String  @default("edificios")
+  // Avance REAL del job, 0 a 100: el render captura los cuadros (0 a 90 %) y
+  // después codifica el mp4 (se queda en 90 hasta terminar); "listo" = 100.
+  // Lo lee la app para mostrar el porcentaje de verdad en vez de estimarlo.
+  progreso    Int     @default(0)
 
   createdAt     DateTime @default(now())
   actualizadoEn DateTime @updatedAt
