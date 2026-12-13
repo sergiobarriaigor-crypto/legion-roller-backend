@@ -14,7 +14,7 @@ import {
 
 const HORAS_ESTADO = 8;
 const DIAS_VIGENCIA_RECO = 30;
-const MAX_FOTOS_GALERIA = 6;
+const MAX_FOTOS_GALERIA = 9;
 
 // Catálogo de claves válidas — debe reflejar CATALOGO_TECNICAS del frontend
 // (frontend/src/lib/perfil.ts), que además guarda categoría + etiqueta de
