@@ -7,9 +7,13 @@ import {
   ParseIntPipe,
   Post,
   Req,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
+import { claveConexion } from '../uploads/limite-subidas';
 import { AuthService } from './auth.service';
+import { LimiteAcceso } from './limite-acceso';
 import { LoginDto } from './dto/login.dto';
 import { RegistroDto } from './dto/registro.dto';
 import { AprobarSolicitudDto } from './dto/aprobar-solicitud.dto';
@@ -22,15 +26,31 @@ import { Roles } from './roles.decorator';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private authService: AuthService) {}
+  constructor(
+    private authService: AuthService,
+    private limite: LimiteAcceso,
+  ) {}
 
   @Post('login')
-  login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  async login(@Body() dto: LoginDto, @Req() req: Request) {
+    const conexion = claveConexion(req);
+    this.limite.intentoDeIngreso(dto.correo, conexion);
+    try {
+      const sesion = await this.authService.login(dto);
+      this.limite.devolverIntento(dto.correo, conexion);
+      return sesion;
+    } catch (error) {
+      // Solo cuenta como error la clave o el correo equivocados.
+      if (!(error instanceof UnauthorizedException)) {
+        this.limite.devolverIntento(dto.correo, conexion);
+      }
+      throw error;
+    }
   }
 
   @Post('registro')
-  registrar(@Body() dto: RegistroDto) {
+  registrar(@Body() dto: RegistroDto, @Req() req: Request) {
+    this.limite.intentoDeRegistro(claveConexion(req));
     return this.authService.registrar(dto);
   }
 
