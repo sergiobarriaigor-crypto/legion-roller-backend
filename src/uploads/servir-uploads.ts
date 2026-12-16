@@ -30,6 +30,10 @@ export function cabecerasDeArchivo(ruta: string): Record<string, string> {
   if (!tipo || tipo.categoria === 'documento') {
     cabeceras['Content-Disposition'] = 'attachment';
     cabeceras['Content-Security-Policy'] += '; sandbox';
+  } else {
+    // Cada archivo subido lleva un nombre nuevo y no se reescribe, así que el
+    // teléfono puede guardarlo 30 días y mostrarlo sin volver a preguntar.
+    cabeceras['Cache-Control'] = 'public, max-age=2592000, immutable';
   }
   return cabeceras;
 }
