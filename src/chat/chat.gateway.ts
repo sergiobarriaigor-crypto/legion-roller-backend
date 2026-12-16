@@ -20,10 +20,24 @@ interface JwtPayload {
 }
 
 interface SocketAutenticado extends Socket {
-  data: { miembroId?: number; nombre?: string };
+  data: {
+    miembroId?: number;
+    nombre?: string;
+    identificacionChat?: Promise<void>;
+  };
 }
 
 const PATRON_SALA_INDIVIDUAL = /^dm-(\d+)-(\d+)$/;
+
+// Misma regla que la vía normal (ChatService.verificarAcceso): el chat grupal
+// es de todos y un chat privado solo de sus dos participantes. La conexión en
+// vivo tiene que aplicarla también, porque ahí llegan los mensajes.
+function puedeAccederASala(sala: unknown, miembroId: number): boolean {
+  if (sala === 'grupal') return true;
+  if (typeof sala !== 'string') return false;
+  const par = PATRON_SALA_INDIVIDUAL.exec(sala);
+  return !!par && [Number(par[1]), Number(par[2])].includes(miembroId);
+}
 
 function salaSocket(sala: string) {
   return `chat-${sala}`;
@@ -49,7 +63,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private presencia: ChatPresenceService,
   ) {}
 
-  async handleConnection(client: SocketAutenticado) {
+  // La app pide entrar a una sala apenas conecta, antes de que termine la
+  // identificación: se guarda la promesa para que esos pedidos la esperen.
+  handleConnection(client: SocketAutenticado) {
+    client.data.identificacionChat = this.identificar(client);
+    return client.data.identificacionChat;
+  }
+
+  private async identificar(client: SocketAutenticado) {
     const token = client.handshake.auth?.token as string | undefined;
     if (!token) {
       client.disconnect();
@@ -103,9 +124,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: SocketAutenticado,
     @MessageBody() sala: string,
   ) {
-    void client.join(salaSocket(sala));
+    await client.data.identificacionChat;
     const miembroId = client.data.miembroId;
-    if (!miembroId) return;
+    if (!miembroId || !puedeAccederASala(sala, miembroId)) return;
+    void client.join(salaSocket(sala));
 
     // Entrar a la sala cuenta como "ya lo recibió" — cubre reconectar y ver
     // mensajes pendientes sin necesitar un ack por mensaje.
@@ -141,7 +163,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() data: { sala: string; escribiendo: boolean },
   ) {
     const miembroId = client.data.miembroId;
-    if (!miembroId) return;
+    if (!miembroId || !puedeAccederASala(data?.sala, miembroId)) return;
     client.to(salaSocket(data.sala)).emit('chat:escribiendo', {
       sala: data.sala,
       miembroId,
