@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { UbicacionDto } from './dto/ubicacion.dto';
 import { RecorridoDto } from './dto/recorrido.dto';
 import { resumirDescansos } from './descansos';
+import { duracionConfiable } from './duracion';
 import { ResumenGpsV2Dto } from './dto/resumen-gps-v2.dto';
 import { combinarFechaHoraChile } from '../common/fecha-chile.util';
 import { MapaGateway } from './mapa.gateway';
@@ -410,6 +411,14 @@ export class MapaService {
     // asistencia real.
     if (dto.distanciaKm < DISTANCIA_MINIMA_GUARDAR_KM) {
       return { id: null, guardado: false };
+    }
+
+    const duracionSeg = duracionConfiable(dto.duracionSeg, dto.puntos);
+    if (duracionSeg !== dto.duracionSeg) {
+      this.logger.warn(
+        `Duración imposible (${dto.duracionSeg} s), se guarda ${duracionSeg} s`,
+      );
+      dto.duracionSeg = duracionSeg;
     }
 
     const asistenciaConfirmada = dto.publicacionId
