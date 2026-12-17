@@ -13,6 +13,7 @@ import {
   borrarArchivoSiNadieLoUsa,
   publicarConArchivos,
 } from '../common/archivos-en-uso';
+import { MAX_CARRUSELES_ACTIVOS, problemaDeCarrusel } from './carrusel';
 
 const DIAS_VIGENCIA_POST = 7;
 const MAX_FOTOS_POR_POST = 3;
@@ -58,7 +59,7 @@ export class PostsService {
         titulo: p.titulo,
         resena: p.resena,
         ubicacion: p.ubicacion,
-        tipo: p.tipo as 'foto' | 'video',
+        tipo: p.tipo as 'foto' | 'video' | 'carrusel',
         fotos: p.fotos ? (JSON.parse(p.fotos) as string[]) : [],
         videoUrl: p.videoUrl,
         createdAt: p.createdAt,
@@ -77,8 +78,58 @@ export class PostsService {
     return reacciones.map((r) => r.postId);
   }
 
+  // Cada persona puede tener un solo carrusel dentro de los días de vigencia.
+  // Contar y crear van bajo un cerrojo por persona: dos pedidos a la vez no
+  // pueden dejar dos carruseles.
+  private crearCarrusel(
+    autorId: number,
+    datos: Omit<CrearPostDto, 'fotos' | 'tipo' | 'videoUrl'>,
+    fotos: string[],
+    videoUrl: string | undefined,
+  ) {
+    if (videoUrl) {
+      throw new ConflictException(
+        'Un carrusel guarda sus videos junto a las fotos.',
+      );
+    }
+    const problema = problemaDeCarrusel(fotos);
+    if (problema) throw new ConflictException(problema);
+    return publicarConArchivos(
+      this.prisma,
+      { urls: fotos, dueno: autorId },
+      async (db) => {
+        await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`carrusel:${autorId}`}, 0))`;
+        const activos = await db.post.count({
+          where: {
+            autorId,
+            tipo: 'carrusel',
+            createdAt: {
+              gte: new Date(Date.now() - DIAS_VIGENCIA_POST * MS_POR_DIA),
+            },
+          },
+        });
+        if (activos >= MAX_CARRUSELES_ACTIVOS) {
+          throw new ConflictException(
+            'Ya tienes un carrusel activo. Edítalo para cambiar sus fotos y videos.',
+          );
+        }
+        return db.post.create({
+          data: {
+            ...datos,
+            autorId,
+            tipo: 'carrusel',
+            fotos: JSON.stringify(fotos),
+          },
+        });
+      },
+    );
+  }
+
   crear(autorId: number, dto: CrearPostDto) {
     const { fotos, tipo, videoUrl, ...resto } = dto;
+    if (tipo === 'carrusel') {
+      return this.crearCarrusel(autorId, resto, fotos ?? [], videoUrl);
+    }
     if (fotos && fotos.length > MAX_FOTOS_POR_POST) {
       throw new ConflictException(
         `Cada publicación admite un máximo de ${MAX_FOTOS_POR_POST} fotografías.`,
@@ -109,12 +160,30 @@ export class PostsService {
       throw new ForbiddenException('Solo puedes editar tus propios posts');
     }
     const { fotos, tipo, videoUrl, ...resto } = dto;
-    if (fotos && fotos.length > MAX_FOTOS_POR_POST) {
+    const esCarrusel = post.tipo === 'carrusel';
+    if (
+      (tipo ?? post.tipo) !== post.tipo &&
+      (tipo === 'carrusel' || esCarrusel)
+    ) {
+      throw new ConflictException(
+        'Una publicación no se puede convertir en carrusel ni al revés.',
+      );
+    }
+    if (esCarrusel) {
+      if (videoUrl) {
+        throw new ConflictException(
+          'Un carrusel guarda sus videos junto a las fotos.',
+        );
+      }
+      const problema = fotos ? problemaDeCarrusel(fotos) : null;
+      if (problema) throw new ConflictException(problema);
+    } else if (fotos && fotos.length > MAX_FOTOS_POR_POST) {
       throw new ConflictException(
         `Cada publicación admite un máximo de ${MAX_FOTOS_POR_POST} fotografías.`,
       );
     }
-    return publicarConArchivos(
+    const antes = this.urlsArchivosPost(post);
+    const editada = await publicarConArchivos(
       this.prisma,
       {
         urls: [...(fotos ?? []), videoUrl],
@@ -136,6 +205,13 @@ export class PostsService {
           },
         }),
     );
+    // Lo que se quitó al editar libera su espacio (si nadie más lo usa). La
+    // fecha de creación no se toca: editar no reinicia los días de vigencia.
+    const quedan = new Set(this.urlsArchivosPost(editada));
+    for (const url of antes) {
+      if (!quedan.has(url)) await borrarArchivoSiNadieLoUsa(this.prisma, url);
+    }
+    return editada;
   }
 
   // fotos es un JSON array de URLs (hasta MAX_FOTOS_POR_POST); videoUrl es un

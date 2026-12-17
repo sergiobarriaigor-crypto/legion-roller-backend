@@ -14,8 +14,8 @@ export class ActualizarPostDto {
   ubicacion?: string;
 
   @IsOptional()
-  @IsIn(['foto', 'video'])
-  tipo?: 'foto' | 'video';
+  @IsIn(['foto', 'video', 'carrusel'])
+  tipo?: 'foto' | 'video' | 'carrusel';
 
   @IsOptional()
   @IsArray()
