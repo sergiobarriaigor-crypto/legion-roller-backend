@@ -7,6 +7,10 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { ChatService } from '../chat/chat.service';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
+import {
+  RegistroMeGusta,
+  textoMeGusta,
+} from '../notificaciones-push/avisos-me-gusta';
 import { CrearPostDto } from './dto/crear-post.dto';
 import { ActualizarPostDto } from './dto/actualizar-post.dto';
 import {
@@ -30,6 +34,8 @@ const LARGO_PREVIA_PUSH = 80;
 
 @Injectable()
 export class PostsService {
+  private meGustaAvisados = new RegistroMeGusta();
+
   constructor(
     private prisma: PrismaService,
     private chat: ChatService,
@@ -383,7 +389,7 @@ export class PostsService {
   }
 
   async toggleReaccion(postId: number, miembroId: number) {
-    await this.obtenerOFallar(postId);
+    const post = await this.obtenerOFallar(postId);
     const existente = await this.prisma.reaccionPost.findUnique({
       where: { postId_miembroId: { postId, miembroId } },
     });
@@ -395,7 +401,41 @@ export class PostsService {
     }
 
     const total = await this.prisma.reaccionPost.count({ where: { postId } });
+    if (!existente) await this.avisarMeGusta(post, miembroId, total);
     return { reaccionesCount: total, miReaccion: !existente };
+  }
+
+  // Aviso fuera de la app al autor: solo con el primer «me gusta» y en los
+  // hitos (5, 10, 25, 50), nunca por el propio autor ni al volver a ponerlo.
+  // Un fallo del aviso no debe impedir el «me gusta».
+  private async avisarMeGusta(
+    post: { id: number; autorId: number; titulo: string },
+    miembroId: number,
+    total: number,
+  ) {
+    if (post.autorId === miembroId) return;
+    if (!this.meGustaAvisados.debeAvisar(`post:${post.id}:${miembroId}`, total))
+      return;
+    try {
+      const recientes = await this.prisma.reaccionPost.findMany({
+        where: { postId: post.id },
+        orderBy: { id: 'desc' },
+        take: 2,
+        select: { miembro: { select: { nombre: true } } },
+      });
+      await this.notificacionesPushService.enviarAMiembros([post.autorId], {
+        titulo: textoMeGusta(
+          recientes.map((r) => r.miembro.nombre),
+          total,
+          'tu publicación',
+        ),
+        cuerpo: post.titulo,
+        url: `/post?post=${post.id}`,
+        categoria: 'comunidad',
+      });
+    } catch {
+      // el aviso es un extra: si falla, el «me gusta» ya quedó guardado
+    }
   }
 
   async agregarComentario(

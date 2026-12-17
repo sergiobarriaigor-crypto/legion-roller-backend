@@ -10,6 +10,10 @@ import { CrearHistoriaDto } from './dto/crear-historia.dto';
 import { HistoriasGateway } from './historias.gateway';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
 import {
+  RegistroMeGusta,
+  textoMeGusta,
+} from '../notificaciones-push/avisos-me-gusta';
+import {
   borrarArchivoSiNadieLoUsa,
   publicarConArchivos,
 } from '../common/archivos-en-uso';
@@ -33,6 +37,8 @@ const PESO_REACCION = 1;
 
 @Injectable()
 export class HistoriasService {
+  private meGustaAvisados = new RegistroMeGusta();
+
   constructor(
     private prisma: PrismaService,
     private gateway: HistoriasGateway,
@@ -556,7 +562,7 @@ export class HistoriasService {
   // además se retransmite en vivo a quien esté viendo la historia ahora
   // mismo, como burbuja flotante.
   async toggleReaccion(historiaId: number, miembroId: number, nombre: string) {
-    await this.obtenerOFallar(historiaId);
+    const historia = await this.obtenerOFallar(historiaId);
     const existente = await this.prisma.reaccionHistoria.findUnique({
       where: { historiaId_miembroId: { historiaId, miembroId } },
     });
@@ -575,7 +581,46 @@ export class HistoriasService {
     const total = await this.prisma.reaccionHistoria.count({
       where: { historiaId },
     });
+    if (!existente) await this.avisarMeGusta(historia, miembroId, total);
     return { reaccionesCount: total, miReaccion: !existente };
+  }
+
+  // Aviso fuera de la app al autor: solo con el primer «me gusta» y en los
+  // hitos (5, 10, 25, 50), nunca por el propio autor ni al volver a ponerlo.
+  // Un fallo del aviso no debe impedir el «me gusta».
+  private async avisarMeGusta(
+    historia: { id: number; autorId: number },
+    miembroId: number,
+    total: number,
+  ) {
+    if (historia.autorId === miembroId) return;
+    if (
+      !this.meGustaAvisados.debeAvisar(
+        `historia:${historia.id}:${miembroId}`,
+        total,
+      )
+    )
+      return;
+    try {
+      const recientes = await this.prisma.reaccionHistoria.findMany({
+        where: { historiaId: historia.id },
+        orderBy: { id: 'desc' },
+        take: 2,
+        select: { miembro: { select: { nombre: true } } },
+      });
+      await this.notificacionesPushService.enviarAMiembros([historia.autorId], {
+        titulo: textoMeGusta(
+          recientes.map((r) => r.miembro.nombre),
+          total,
+          'tu historia',
+        ),
+        cuerpo: 'Toca para verla',
+        url: `/post?historia=${historia.id}&reacciones=1`,
+        categoria: 'comunidad',
+      });
+    } catch {
+      // el aviso es un extra: si falla, el «me gusta» ya quedó guardado
+    }
   }
 
   // Visible para cualquiera (como "a quién le gustó" en Posts). Solo cuando
