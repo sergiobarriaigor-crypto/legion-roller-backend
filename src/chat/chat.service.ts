@@ -60,6 +60,20 @@ export class ChatService {
     }
   }
 
+  // Para escribir en el grupal hay que haber aceptado las normas de convivencia
+  // (ver ConvivenciaService). Los chats 1 a 1 no lo piden.
+  private async verificarNormasGrupal(miembroId: number) {
+    const miembro = await this.prisma.miembro.findUnique({
+      where: { id: miembroId },
+      select: { normasChatAceptadasEn: true },
+    });
+    if (!miembro?.normasChatAceptadasEn) {
+      throw new ForbiddenException(
+        'Primero debes aceptar las normas de convivencia del chat grupal.',
+      );
+    }
+  }
+
   private limiteVigencia(esGrupal: boolean) {
     const dias = esGrupal ? DIAS_VIGENCIA_GRUPAL : DIAS_VIGENCIA_CHAT;
     return new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
@@ -395,6 +409,7 @@ export class ChatService {
     reenviadoDeId?: number,
   ) {
     this.verificarAcceso(sala, autorId);
+    if (sala === SALA_GRUPAL) await this.verificarNormasGrupal(autorId);
 
     const texto = dto.texto?.trim() ?? '';
     if (!texto && !dto.adjuntoTipo) {
@@ -754,6 +769,7 @@ export class ChatService {
         'Las encuestas solo están disponibles en el chat grupal',
       );
     }
+    await this.verificarNormasGrupal(autorId);
 
     const preguntaLimpia = pregunta.trim();
     const opcionesLimpias = opciones

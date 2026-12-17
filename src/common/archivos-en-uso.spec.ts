@@ -462,11 +462,19 @@ const publicaciones: [string, (url: string) => Promise<unknown>, string][] = [
   ],
   [
     'adjunto de chat',
-    (url) =>
-      s.chat.enviarMensaje('grupal', ATACANTE, {
+    (url) => {
+      // Para escribir en el grupal hay que haber aceptado las normas de
+      // convivencia: aquí se parte de un miembro que ya las aceptó, porque lo
+      // que se prueba es la propiedad del archivo, no las normas.
+      const fila = db.miembro.filas.find((m: any) => m.id === ATACANTE);
+      if (fila) fila.normasChatAceptadasEn = new Date();
+      else
+        db.miembro.sembrar({ id: ATACANTE, normasChatAceptadasEn: new Date() });
+      return s.chat.enviarMensaje('grupal', ATACANTE, {
         adjuntoTipo: 'foto',
         adjuntoUrl: url,
-      } as any),
+      } as any);
+    },
     'mensajeChat',
   ],
   [

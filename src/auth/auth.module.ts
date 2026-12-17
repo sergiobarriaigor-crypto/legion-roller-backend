@@ -16,5 +16,7 @@ import { LimiteAcceso } from './limite-acceso';
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy, LimiteAcceso],
+  // La moderación del chat grupal reutiliza el bloqueo y la eliminación de cuentas.
+  exports: [AuthService],
 })
 export class AuthModule {}

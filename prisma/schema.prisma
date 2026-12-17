@@ -55,6 +55,10 @@ model Miembro {
   // Reportes de Modo Roller: aceptación de las normas de la comunidad.
   normasAceptadasEn DateTime?
 
+  // Normas de convivencia del chat grupal: se aceptan una vez y sin ellas no se
+  // puede escribir en el grupal (ver ChatService.verificarNormasGrupal).
+  normasChatAceptadasEn DateTime?
+
   // Ajuste post-Fase 11: foto de perfil circular, mostrada en el mapa mientras comparte ubicación
   fotoUrl String?
 
@@ -1098,6 +1102,28 @@ model Denuncia {
 
   @@unique([contenidoTipo, contenidoId, denuncianteId])
   @@index([estado, contenidoTipo])
+}
+
+// Historial de sanciones por convivencia en el chat grupal. Solo la crea un
+// moderador (Admin); nada se sanciona solo. Sin FK, igual que Denuncia: el
+// historial sobrevive aunque la cuenta se elimine (queda anonimizada) o el
+// mensaje se borre -- por eso guarda una copia del mensaje.
+model SancionConvivencia {
+  id          Int       @id @default(autoincrement())
+  miembroId   Int
+  tipo        String // advertencia | suspension | eliminacion
+  numero      Int? // advertencia: 1, 2, 3...
+  motivo      String // insultos | spam | venta | inapropiado | datos | otro
+  detalle     String?   @db.VarChar(200)
+  dias        Int? // suspension
+  copia       Json?
+  moderadorId Int
+  creadaEn    DateTime  @default(now())
+  // Advertencia: cuándo la persona confirmó haberla leído («Entendido»).
+  vistaEn     DateTime?
+
+  @@index([miembroId, tipo])
+  @@index([miembroId, vistaEn])
 }
 
 // Rutas de la comunidad (solo Modo Roller). Es una COPIA recortada del trazado de

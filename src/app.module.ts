@@ -19,6 +19,7 @@ import { CalendarioModule } from './calendario/calendario.module';
 import { FlyoverModule } from './flyover/flyover.module';
 import { ReportesModule } from './reportes/reportes.module';
 import { RutasComunidadModule } from './rutas-comunidad/rutas-comunidad.module';
+import { ConvivenciaModule } from './convivencia/convivencia.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { RutasComunidadModule } from './rutas-comunidad/rutas-comunidad.module';
     FlyoverModule,
     ReportesModule,
     RutasComunidadModule,
+    ConvivenciaModule,
   ],
   controllers: [AppController],
   providers: [AppService],
