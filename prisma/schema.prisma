@@ -1175,6 +1175,13 @@ model ValoracionRuta {
   estrellas     Int // 1 a 5
   satisfaccion  Int // 1 a 5 (muy insatisfecho a muy satisfecho)
   comentario    String?  @db.VarChar(500)
+  // Evaluación ampliada, opcional: cada aspecto de 1 (peor) a 3 (mejor). Null en
+  // las valoraciones anteriores y cuando la persona no lo contestó.
+  pavimento     Int? // 1 malo, 2 regular, 3 bueno
+  trafico       Int? // 1 mucho, 2 poco, 3 nada
+  bajadas       Int? // 1 fuertes, 2 suaves, 3 sin
+  // Claves de ETIQUETAS_RUTA (reglas.ts) separadas por coma.
+  etiquetas     String?  @db.VarChar(120)
   oculto        Boolean  @default(false)
   motivoOculto  String?  @db.VarChar(200)
   creadaEn      DateTime @default(now())

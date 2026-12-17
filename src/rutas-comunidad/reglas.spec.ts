@@ -5,7 +5,9 @@ import {
   centro,
   distanciaM,
   largoM,
+  etiquetasATexto,
   recortarExtremos,
+  resumenAspectos,
   resumenValoraciones,
   simplificar,
 } from './reglas';
@@ -139,6 +141,72 @@ describe('rutas-comunidad / reglas', () => {
       ]);
       expect(r.promedio).toBe(4.3);
       expect(r.satisfechos).toBe(100);
+    });
+  });
+
+  describe('evaluación ampliada', () => {
+    const v = (
+      pavimento: number | null,
+      trafico: number | null,
+      bajadas: number | null,
+      etiquetas: string | null = null,
+    ) => ({ pavimento, trafico, bajadas, etiquetas });
+
+    it('sin respuestas no inventa nada', () => {
+      const r = resumenAspectos([v(null, null, null), v(null, null, null)]);
+      expect(r.aspectos).toEqual({
+        pavimento: null,
+        trafico: null,
+        bajadas: null,
+      });
+      expect(r.etiquetas).toEqual([]);
+      expect(resumenAspectos([]).aspectos.pavimento).toBeNull();
+    });
+
+    it('toma la respuesta más repetida y cuenta solo a quien contestó', () => {
+      const r = resumenAspectos([
+        v(3, 2, null),
+        v(3, 2, 1),
+        v(1, null, null),
+        v(null, null, null),
+      ]);
+      expect(r.aspectos.pavimento).toEqual({ valor: 3, cantidad: 3 });
+      expect(r.aspectos.trafico).toEqual({ valor: 2, cantidad: 2 });
+      expect(r.aspectos.bajadas).toEqual({ valor: 1, cantidad: 1 });
+    });
+
+    it('si hay empate gana la respuesta más cauta (la más baja)', () => {
+      const r = resumenAspectos([v(3, null, null), v(1, null, null)]);
+      expect(r.aspectos.pavimento).toEqual({ valor: 1, cantidad: 2 });
+    });
+
+    it('ignora valores fuera de 1 a 3', () => {
+      const r = resumenAspectos([v(0, 4, 9)]);
+      expect(r.aspectos.pavimento).toBeNull();
+      expect(r.aspectos.trafico).toBeNull();
+      expect(r.aspectos.bajadas).toBeNull();
+    });
+
+    it('etiquetas: las más repetidas, máximo tres, sin claves inventadas', () => {
+      const r = resumenAspectos([
+        v(null, null, null, 'poca_luz,bajadas_largas'),
+        v(null, null, null, 'poca_luz,mucha_gente,inventada'),
+        v(null, null, null, 'poca_luz,con_sombra'),
+        v(null, null, null, 'bajadas_largas'),
+      ]);
+      expect(r.etiquetas.length).toBe(3);
+      expect(r.etiquetas[0]).toEqual({ clave: 'poca_luz', cantidad: 3 });
+      expect(r.etiquetas[1]).toEqual({ clave: 'bajadas_largas', cantidad: 2 });
+      expect(r.etiquetas.map((e) => e.clave)).not.toContain('inventada');
+    });
+
+    it('etiquetasATexto descarta repetidas e inválidas', () => {
+      expect(etiquetasATexto(undefined)).toBeNull();
+      expect(etiquetasATexto([])).toBeNull();
+      expect(etiquetasATexto(['x', 'y'])).toBeNull();
+      expect(etiquetasATexto(['poca_luz', 'poca_luz', 'x', 'con_sombra'])).toBe(
+        'poca_luz,con_sombra',
+      );
     });
   });
 });

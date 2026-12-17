@@ -31,7 +31,9 @@ import {
   OCULTO_MINIMO_M,
   Punto,
   centro,
+  etiquetasATexto,
   recortarExtremos,
+  resumenAspectos,
   resumenValoraciones,
   simplificar,
 } from './reglas';
@@ -155,11 +157,18 @@ export class RutasComunidadService {
       puntos: JSON.parse(r.puntos) as Punto[],
       fotoMini: r.fotoMiniUrl,
       foto: r.fotoUrl,
+      // Lo que la comunidad respondió en la evaluación ampliada (cuenta igual que
+      // el porcentaje de satisfechos: moderar un comentario no quita la valoración).
+      ...resumenAspectos(r.valoraciones),
       miValoracion: mia
         ? {
             estrellas: mia.estrellas,
             satisfaccion: mia.satisfaccion,
             comentario: mia.comentario,
+            pavimento: mia.pavimento,
+            trafico: mia.trafico,
+            bajadas: mia.bajadas,
+            etiquetas: mia.etiquetas ? mia.etiquetas.split(',') : [],
           }
         : null,
       comentarios: r.valoraciones
@@ -497,6 +506,13 @@ export class RutasComunidadService {
       throw new ForbiddenException('No puedes valorar tu propia ruta.');
     }
     const comentario = dto.comentario?.trim() || null;
+    // Los aspectos son opcionales: al editar sin ellos quedan en blanco.
+    const ampliada = {
+      pavimento: dto.pavimento ?? null,
+      trafico: dto.trafico ?? null,
+      bajadas: dto.bajadas ?? null,
+      etiquetas: etiquetasATexto(dto.etiquetas),
+    };
     await this.prisma.valoracionRuta.upsert({
       where: { rutaId_autorId: { rutaId: id, autorId: miembroId } },
       create: {
@@ -505,11 +521,13 @@ export class RutasComunidadService {
         estrellas: dto.estrellas,
         satisfaccion: dto.satisfaccion,
         comentario,
+        ...ampliada,
       },
       update: {
         estrellas: dto.estrellas,
         satisfaccion: dto.satisfaccion,
         comentario,
+        ...ampliada,
       },
     });
     return { ok: true };

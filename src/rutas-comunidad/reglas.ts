@@ -127,6 +127,83 @@ export interface Valoracion {
   satisfaccion: number;
 }
 
+// ---- Evaluación ampliada (opcional) ----
+
+// Cada aspecto se contesta de 1 (peor) a 3 (mejor).
+export const ASPECTOS = ['pavimento', 'trafico', 'bajadas'] as const;
+export type Aspecto = (typeof ASPECTOS)[number];
+
+// Lo que la persona encontró. Las claves se guardan; los textos viven en la app.
+export const ETIQUETAS_RUTA = [
+  'bajadas_largas',
+  'poca_luz',
+  'pavimento_roto',
+  'mucha_gente',
+  'buena_para_empezar',
+  'con_sombra',
+] as const;
+
+export function etiquetasATexto(
+  etiquetas: readonly string[] | undefined,
+): string | null {
+  const validas = (etiquetas ?? []).filter((e) =>
+    (ETIQUETAS_RUTA as readonly string[]).includes(e),
+  );
+  const unicas = [...new Set(validas)];
+  return unicas.length > 0 ? unicas.join(',') : null;
+}
+
+export interface ValoracionAmpliada {
+  pavimento: number | null;
+  trafico: number | null;
+  bajadas: number | null;
+  etiquetas: string | null;
+}
+
+// Por aspecto: la respuesta más repetida (si hay empate, la más cauta, o sea la
+// más baja) y cuántas personas lo contestaron. Sin respuestas, null.
+// Etiquetas: las más repetidas, hasta `maximoEtiquetas`.
+export function resumenAspectos(
+  valoraciones: readonly ValoracionAmpliada[],
+  maximoEtiquetas = 3,
+) {
+  const aspectos = {} as Record<
+    Aspecto,
+    { valor: number; cantidad: number } | null
+  >;
+  for (const a of ASPECTOS) {
+    const cuentas = [0, 0, 0, 0];
+    let total = 0;
+    for (const v of valoraciones) {
+      const x = v[a];
+      if (x !== null && x >= 1 && x <= 3) {
+        cuentas[x] += 1;
+        total += 1;
+      }
+    }
+    if (total === 0) {
+      aspectos[a] = null;
+      continue;
+    }
+    let mejor = 1;
+    for (const x of [2, 3]) if (cuentas[x] > cuentas[mejor]) mejor = x;
+    aspectos[a] = { valor: mejor, cantidad: total };
+  }
+  const conteo = new Map<string, number>();
+  for (const v of valoraciones) {
+    for (const e of v.etiquetas ? v.etiquetas.split(',') : []) {
+      if ((ETIQUETAS_RUTA as readonly string[]).includes(e)) {
+        conteo.set(e, (conteo.get(e) ?? 0) + 1);
+      }
+    }
+  }
+  const etiquetas = [...conteo.entries()]
+    .sort((x, y) => y[1] - x[1])
+    .slice(0, maximoEtiquetas)
+    .map(([clave, cantidad]) => ({ clave, cantidad }));
+  return { aspectos, etiquetas };
+}
+
 // Promedio de estrellas (1 decimal) y % de valoraciones "satisfecho" o "muy
 // satisfecho" (4 o 5). Sin valoraciones no hay cifras.
 export function resumenValoraciones(valoraciones: readonly Valoracion[]) {

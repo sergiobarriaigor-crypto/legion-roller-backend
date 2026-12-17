@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -12,6 +14,7 @@ import {
 } from 'class-validator';
 import {
   DIFICULTADES,
+  ETIQUETAS_RUTA,
   MOTIVOS_DENUNCIA_COMENTARIO,
   MOTIVOS_DENUNCIA_RUTA,
   OCULTO_MAXIMO_M,
@@ -58,6 +61,16 @@ export class ValorarRutaDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(5) estrellas: number;
   @Type(() => Number) @IsInt() @Min(1) @Max(5) satisfaccion: number;
   @IsOptional() @IsString() @MaxLength(500) comentario?: string;
+
+  // Evaluación ampliada, todo opcional (ver ASPECTOS y ETIQUETAS_RUTA).
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(3) pavimento?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(3) trafico?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(3) bajadas?: number;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(ETIQUETAS_RUTA.length)
+  @IsIn(ETIQUETAS_RUTA, { each: true })
+  etiquetas?: string[];
 }
 
 export class DenunciarRutaDto {
