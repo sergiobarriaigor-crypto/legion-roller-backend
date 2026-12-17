@@ -1,8 +1,12 @@
 import {
   MAX_ELEMENTOS_CARRUSEL,
+  MAX_ETIQUETAS_CARRUSEL,
   MAX_VIDEOS_CARRUSEL,
   esUrlDeVideo,
+  guardarEtiquetas,
+  leerEtiquetas,
   problemaDeCarrusel,
+  problemaDeEtiquetas,
 } from './carrusel';
 
 const foto = (n: number) => `https://servidor.test/uploads/foto-${n}.jpg`;
@@ -60,5 +64,51 @@ describe('problemaDeCarrusel', () => {
 
   it('rechaza elementos repetidos', () => {
     expect(problemaDeCarrusel([foto(1), foto(1)])).toMatch(/repetidos/);
+  });
+});
+
+describe('problemaDeEtiquetas', () => {
+  const e = (indice: number, miembroId: number) => ({ indice, miembroId });
+
+  it('acepta etiquetas dentro de los elementos', () => {
+    expect(problemaDeEtiquetas([e(0, 5), e(0, 6), e(2, 5)], 3)).toBeNull();
+    expect(problemaDeEtiquetas([], 2)).toBeNull();
+  });
+
+  it('rechaza una etiqueta en un elemento que no existe', () => {
+    expect(problemaDeEtiquetas([e(3, 5)], 3)).toMatch(/no existe/);
+  });
+
+  it('rechaza etiquetar a la misma persona dos veces en una foto', () => {
+    expect(problemaDeEtiquetas([e(1, 5), e(1, 5)], 3)).toMatch(/dos veces/);
+  });
+
+  it('rechaza más de 20 etiquetas', () => {
+    const muchas = Array.from({ length: MAX_ETIQUETAS_CARRUSEL + 1 }, (_, i) =>
+      e(0, i + 1),
+    );
+    expect(problemaDeEtiquetas(muchas, 3)).toMatch(/hasta 20/);
+  });
+});
+
+describe('guardar y leer etiquetas', () => {
+  it('guarda y recupera las etiquetas', () => {
+    const json = guardarEtiquetas([
+      { indice: 1, miembroId: 7, x: 0.25, y: 0.5 },
+    ]);
+    expect(leerEtiquetas(json)).toEqual([{ i: 1, m: 7, x: 0.25, y: 0.5 }]);
+  });
+
+  it('sin etiquetas no guarda nada', () => {
+    expect(guardarEtiquetas([])).toBeNull();
+    expect(leerEtiquetas(null)).toEqual([]);
+  });
+
+  it('un dato dañado se ignora', () => {
+    expect(leerEtiquetas('{no es json')).toEqual([]);
+    expect(leerEtiquetas('{"a":1}')).toEqual([]);
+    expect(
+      leerEtiquetas('[{"i":"x","m":1,"x":0,"y":0},{"i":0,"m":2,"x":1,"y":1}]'),
+    ).toEqual([{ i: 0, m: 2, x: 1, y: 1 }]);
   });
 });

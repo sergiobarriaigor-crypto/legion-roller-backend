@@ -443,6 +443,11 @@ model Post {
   tipo      String   @default("foto") // "foto" | "video"
   fotos     String?  // JSON array de hasta 3 URLs (cuando tipo = "foto")
   videoUrl  String?  // cuando tipo = "video"
+  // Solo carrusel: una cancion del catalogo de la app (id de /musica, con el segundo
+  // de inicio) y personas etiquetadas (JSON [{ i: foto, m: miembroId, x, y }]).
+  musicaId        String?
+  musicaInicioSeg Float?
+  etiquetas       String?
   createdAt DateTime @default(now())
 
   reacciones  ReaccionPost[]

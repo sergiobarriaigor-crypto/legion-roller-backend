@@ -13,7 +13,14 @@ import {
   borrarArchivoSiNadieLoUsa,
   publicarConArchivos,
 } from '../common/archivos-en-uso';
-import { MAX_CARRUSELES_ACTIVOS, problemaDeCarrusel } from './carrusel';
+import {
+  MAX_CARRUSELES_ACTIVOS,
+  guardarEtiquetas,
+  leerEtiquetas,
+  problemaDeCarrusel,
+  problemaDeEtiquetas,
+} from './carrusel';
+import { EtiquetaPostDto } from './dto/etiqueta-post.dto';
 
 const DIAS_VIGENCIA_POST = 7;
 const MAX_FOTOS_POR_POST = 3;
@@ -42,6 +49,23 @@ export class PostsService {
       },
     });
 
+    // Nombres de las personas etiquetadas, con una sola consulta para toda la lista.
+    const etiquetasPorPost = new Map(
+      posts.map((p) => [p.id, leerEtiquetas(p.etiquetas)]),
+    );
+    const idsEtiquetados = [
+      ...new Set([...etiquetasPorPost.values()].flat().map((e) => e.m)),
+    ];
+    const nombres = new Map(
+      (idsEtiquetados.length > 0
+        ? await this.prisma.miembro.findMany({
+            where: { id: { in: idsEtiquetados } },
+            select: { id: true, nombre: true },
+          })
+        : []
+      ).map((m) => [m.id, m.nombre]),
+    );
+
     return posts.map((p) => {
       const venceEn = new Date(
         p.createdAt.getTime() + DIAS_VIGENCIA_POST * MS_POR_DIA,
@@ -62,6 +86,14 @@ export class PostsService {
         tipo: p.tipo as 'foto' | 'video' | 'carrusel',
         fotos: p.fotos ? (JSON.parse(p.fotos) as string[]) : [],
         videoUrl: p.videoUrl,
+        musicaId: p.musicaId,
+        musicaInicioSeg: p.musicaInicioSeg,
+        etiquetas: (etiquetasPorPost.get(p.id) ?? []).flatMap((e) => {
+          const nombre = nombres.get(e.m);
+          return nombre
+            ? [{ indice: e.i, miembroId: e.m, nombre, x: e.x, y: e.y }]
+            : [];
+        }),
         createdAt: p.createdAt,
         diasRestantes,
         reaccionesCount: p.reacciones.length,
@@ -81,7 +113,25 @@ export class PostsService {
   // Cada persona puede tener un solo carrusel dentro de los días de vigencia.
   // Contar y crear van bajo un cerrojo por persona: dos pedidos a la vez no
   // pueden dejar dos carruseles.
-  private crearCarrusel(
+  // Revisa las etiquetas de un carrusel: que alcancen los elementos y que cada
+  // persona exista.
+  private async validarEtiquetas(
+    etiquetas: EtiquetaPostDto[],
+    cantidadElementos: number,
+  ) {
+    const problema = problemaDeEtiquetas(etiquetas, cantidadElementos);
+    if (problema) throw new ConflictException(problema);
+    const ids = [...new Set(etiquetas.map((e) => e.miembroId))];
+    if (ids.length === 0) return;
+    const existen = await this.prisma.miembro.count({
+      where: { id: { in: ids } },
+    });
+    if (existen !== ids.length) {
+      throw new ConflictException('Una de las personas etiquetadas no existe.');
+    }
+  }
+
+  private async crearCarrusel(
     autorId: number,
     datos: Omit<CrearPostDto, 'fotos' | 'tipo' | 'videoUrl'>,
     fotos: string[],
@@ -94,6 +144,8 @@ export class PostsService {
     }
     const problema = problemaDeCarrusel(fotos);
     if (problema) throw new ConflictException(problema);
+    const { etiquetas, musicaId, musicaInicioSeg, ...resto } = datos;
+    await this.validarEtiquetas(etiquetas ?? [], fotos.length);
     return publicarConArchivos(
       this.prisma,
       { urls: fotos, dueno: autorId },
@@ -115,10 +167,13 @@ export class PostsService {
         }
         return db.post.create({
           data: {
-            ...datos,
+            ...resto,
             autorId,
             tipo: 'carrusel',
             fotos: JSON.stringify(fotos),
+            musicaId: musicaId ?? null,
+            musicaInicioSeg: musicaId ? (musicaInicioSeg ?? 0) : null,
+            etiquetas: guardarEtiquetas(etiquetas ?? []),
           },
         });
       },
@@ -130,6 +185,11 @@ export class PostsService {
     if (tipo === 'carrusel') {
       return this.crearCarrusel(autorId, resto, fotos ?? [], videoUrl);
     }
+    if (resto.musicaId || (resto.etiquetas?.length ?? 0) > 0) {
+      throw new ConflictException(
+        'Solo el carrusel admite música y etiquetas.',
+      );
+    }
     if (fotos && fotos.length > MAX_FOTOS_POR_POST) {
       throw new ConflictException(
         `Cada publicación admite un máximo de ${MAX_FOTOS_POR_POST} fotografías.`,
@@ -139,7 +199,9 @@ export class PostsService {
     return publicarConArchivos(this.prisma, { urls, dueno: autorId }, (db) =>
       db.post.create({
         data: {
-          ...resto,
+          titulo: resto.titulo,
+          resena: resto.resena,
+          ubicacion: resto.ubicacion,
           autorId,
           tipo: tipo ?? 'foto',
           fotos:
@@ -159,7 +221,15 @@ export class PostsService {
     if (post.autorId !== autorId) {
       throw new ForbiddenException('Solo puedes editar tus propios posts');
     }
-    const { fotos, tipo, videoUrl, ...resto } = dto;
+    const {
+      fotos,
+      tipo,
+      videoUrl,
+      etiquetas,
+      musicaId,
+      musicaInicioSeg,
+      ...resto
+    } = dto;
     const esCarrusel = post.tipo === 'carrusel';
     if (
       (tipo ?? post.tipo) !== post.tipo &&
@@ -177,10 +247,23 @@ export class PostsService {
       }
       const problema = fotos ? problemaDeCarrusel(fotos) : null;
       if (problema) throw new ConflictException(problema);
-    } else if (fotos && fotos.length > MAX_FOTOS_POR_POST) {
-      throw new ConflictException(
-        `Cada publicación admite un máximo de ${MAX_FOTOS_POR_POST} fotografías.`,
-      );
+      if (etiquetas) {
+        const cantidad = fotos
+          ? fotos.length
+          : (JSON.parse(post.fotos ?? '[]') as string[]).length;
+        await this.validarEtiquetas(etiquetas, cantidad);
+      }
+    } else {
+      if (musicaId || (etiquetas?.length ?? 0) > 0) {
+        throw new ConflictException(
+          'Solo el carrusel admite música y etiquetas.',
+        );
+      }
+      if (fotos && fotos.length > MAX_FOTOS_POR_POST) {
+        throw new ConflictException(
+          `Cada publicación admite un máximo de ${MAX_FOTOS_POR_POST} fotografías.`,
+        );
+      }
     }
     const antes = this.urlsArchivosPost(post);
     const editada = await publicarConArchivos(
@@ -202,6 +285,15 @@ export class PostsService {
             ...(tipo ? { tipo } : {}),
             ...(fotos ? { fotos: JSON.stringify(fotos) } : {}),
             ...(videoUrl ? { videoUrl } : {}),
+            ...(esCarrusel && musicaId !== undefined
+              ? {
+                  musicaId,
+                  musicaInicioSeg: musicaId ? (musicaInicioSeg ?? 0) : null,
+                }
+              : {}),
+            ...(esCarrusel && etiquetas !== undefined
+              ? { etiquetas: guardarEtiquetas(etiquetas) }
+              : {}),
           },
         }),
     );
