@@ -261,9 +261,10 @@ export class HistoriasService {
       .filter((id) => id !== autorId);
     if (idsMencionados.length > 0) {
       await this.notificacionesPushService.enviarAMiembros(idsMencionados, {
-        titulo: historia.autor.nombre,
-        cuerpo: 'Te etiquetó en una historia',
+        titulo: `${historia.autor.nombre} te etiquetó en una historia`,
+        cuerpo: 'Toca para verla',
         url: '/post',
+        categoria: 'comunidad',
       });
     }
 

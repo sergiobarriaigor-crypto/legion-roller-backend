@@ -563,6 +563,7 @@ export class ChatService {
       titulo: sala === SALA_GRUPAL ? `${autorNombre} (grupal)` : autorNombre,
       cuerpo: previa || 'Te envió un adjunto',
       url: `/chat/${sala}`,
+      categoria: 'chat',
     });
   }
 

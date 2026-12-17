@@ -41,9 +41,10 @@ export class EmergenciaVencimientoScheduler {
       await this.notificacionesPushService.enviarAMiembros(
         [emergencia.miembroId],
         {
-          titulo: '🚨 ¿Seguís necesitando ayuda?',
-          cuerpo: 'Tu SOS sigue activo. Tocá para cancelarlo si ya estás bien.',
+          titulo: '¿Sigues necesitando ayuda?',
+          cuerpo: 'Tu SOS sigue activo. Toca para cancelarlo si ya estás bien.',
           url: '/mapa',
+          categoria: 'seguridad',
         },
       );
       await this.prisma.emergencia.update({

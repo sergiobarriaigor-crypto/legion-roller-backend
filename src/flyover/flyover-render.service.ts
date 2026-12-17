@@ -8,6 +8,7 @@ import puppeteer from 'puppeteer';
 import ffmpegPath from 'ffmpeg-static';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
+import { DORADO } from '../notificaciones-push/categorias-push';
 import {
   calcularKeyframesFlyover,
   duracionSegDeKeyframes,
@@ -132,9 +133,11 @@ export class FlyoverRenderService {
       });
 
       await this.notificacionesPushService.enviarAMiembros([job.miembroId], {
-        titulo: 'Tu video 3D está listo 🎬',
-        cuerpo: 'Tu ruta ya tiene un video para compartir.',
+        titulo: 'Tu video 3D está listo',
+        cuerpo: 'Toca para verlo y compartirlo',
         url: '/mapa',
+        categoria: 'rutas',
+        color: DORADO,
       });
     } catch (err) {
       this.logger.error(

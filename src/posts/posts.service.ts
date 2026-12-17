@@ -435,9 +435,12 @@ export class PostsService {
           ? `${texto.slice(0, LARGO_PREVIA_PUSH)}…`
           : texto;
       await this.notificacionesPushService.enviarAMiembros([destinatarioId], {
-        titulo: comentario.autor.nombre,
+        titulo: original
+          ? `${comentario.autor.nombre} respondió tu comentario`
+          : `${comentario.autor.nombre} comentó tu publicación`,
         cuerpo: previa,
         url: `/post?post=${postId}&comentario=${comentario.id}`,
+        categoria: 'comunidad',
       });
     }
 

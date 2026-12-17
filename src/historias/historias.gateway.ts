@@ -150,9 +150,10 @@ export class HistoriasGateway implements OnGatewayConnection {
           ? `${texto.slice(0, LARGO_PREVIA_PUSH)}…`
           : texto;
       await this.notificacionesPushService.enviarAMiembros([objetivoAutorId], {
-        titulo: client.data.nombre ?? 'Alguien',
+        titulo: `${client.data.nombre ?? 'Alguien'} comentó tu historia`,
         cuerpo: previa,
         url: `/post?historia=${data.historiaId}&comentario=${comentario.id}`,
+        categoria: 'comunidad',
       });
     }
   }

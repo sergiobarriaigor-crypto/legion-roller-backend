@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
+import { ROJO } from '../notificaciones-push/categorias-push';
 import { CrearActividadDto } from './dto/crear-actividad.dto';
 import { ActualizarActividadDto } from './dto/actualizar-actividad.dto';
 import { feriadosDelMes } from '../common/feriados-chile.util';
@@ -97,9 +98,10 @@ export class CalendarioService {
 
     if (invitadosIds.length > 0) {
       await this.notificacionesPushService.enviarAMiembros(invitadosIds, {
-        titulo: `📅 ${ETIQUETA_CATEGORIA[dto.categoria] ?? dto.categoria}`,
+        titulo: ETIQUETA_CATEGORIA[dto.categoria] ?? dto.categoria,
         cuerpo: `${actividad.creador.nombre} te invitó: ${dto.titulo}`,
         url: '/perfil',
+        categoria: 'agenda',
       });
     }
 
@@ -231,9 +233,11 @@ export class CalendarioService {
           })),
         });
         await this.notificacionesPushService.enviarAMiembros(aAgregar, {
-          titulo: `📅 ${ETIQUETA_CATEGORIA[actualizada.categoria] ?? actualizada.categoria}`,
+          titulo:
+            ETIQUETA_CATEGORIA[actualizada.categoria] ?? actualizada.categoria,
           cuerpo: `Te invitaron: ${actualizada.titulo}`,
           url: '/perfil',
+          categoria: 'agenda',
         });
       }
     }
@@ -267,9 +271,11 @@ export class CalendarioService {
     const destinatarios = actividad.invitados.map((i) => i.miembroId);
     if (destinatarios.length > 0) {
       await this.notificacionesPushService.enviarAMiembros(destinatarios, {
-        titulo: '📅 Actividad cancelada',
+        titulo: 'Actividad cancelada',
         cuerpo: `${actividad.creador.nombre} canceló: ${actividad.titulo}${motivo ? ' · ' + motivo : ''}`,
         url: '/perfil',
+        categoria: 'agenda',
+        color: ROJO,
       });
     }
 

@@ -261,9 +261,10 @@ export class EmprendedoresService {
           ? `${texto.slice(0, LARGO_PREVIA_PUSH)}…`
           : texto;
       await this.notificacionesPushService.enviarAMiembros([destinatarioId], {
-        titulo: resena.autor.nombre,
+        titulo: `${resena.autor.nombre} dejó una reseña`,
         cuerpo: previa,
         url: `/impulsa?emprendedor=${emprendedorId}&resena=${resena.id}`,
+        categoria: 'impulsa',
       });
     }
 

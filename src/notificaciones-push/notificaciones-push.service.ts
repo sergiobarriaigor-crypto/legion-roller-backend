@@ -9,26 +9,17 @@ import {
 import { getMessaging } from 'firebase-admin/messaging';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushSuscripcionDto } from './dto/push-suscripcion.dto';
+import { CATEGORIAS_PUSH, type CategoriaPush } from './categorias-push';
 
 interface PayloadPush {
   titulo: string;
   cuerpo: string;
   url?: string;
+  // Sin categoría, el aviso sale por el canal general de siempre.
+  categoria?: CategoriaPush;
+  // Color del círculo del ícono (por defecto, el de la categoría).
+  color?: string;
 }
-
-// Debe coincidir con CANAL_ALERTAS en frontend/src/lib/pushNativo.ts, que
-// crea este canal en el dispositivo con importancia máxima -- sin decirle
-// a FCM que use ese canal, Android manda la notificación al canal por
-// defecto (importancia media) y no aparece emergente ni en pantalla de
-// bloqueo con el contenido visible.
-const CANAL_ALERTAS_ANDROID = 'legion_alertas';
-
-// Logo ya publicado en el frontend (frontend/public/logo-legion-roller-mini.png).
-// Android lo usa como ícono grande (junto al texto) y como imagen expandida
-// al abrir la notificación -- el ícono chico de la barra de estado sigue
-// siendo el monocromo (ic_stat_notify) que exige Android, este es aparte.
-const LOGO_NOTIFICACION_URL =
-  'https://legion-roller-front.vercel.app/logo-legion-roller-mini.png';
 
 @Injectable()
 export class NotificacionesPushService {
@@ -153,6 +144,7 @@ export class NotificacionesPushService {
   private async enviarATokensNativos(tokens: string[], payload: PayloadPush) {
     if (tokens.length === 0 || !getApps().length) return;
 
+    const categoria = CATEGORIAS_PUSH[payload.categoria ?? 'general'];
     try {
       const respuesta = await getMessaging().sendEachForMulticast({
         tokens,
@@ -161,10 +153,10 @@ export class NotificacionesPushService {
         android: {
           priority: 'high',
           notification: {
-            channelId: CANAL_ALERTAS_ANDROID,
+            channelId: categoria.canal,
+            color: payload.color ?? categoria.color,
             priority: 'max',
             visibility: 'public',
-            imageUrl: LOGO_NOTIFICACION_URL,
           },
         },
       });
@@ -202,7 +194,13 @@ export class NotificacionesPushService {
     suscripciones: { endpoint: string; p256dh: string; auth: string }[],
     payload: PayloadPush,
   ) {
-    const cuerpo = JSON.stringify(payload);
+    // Web Push solo necesita lo que lee sw.js: la categoría y el color son de
+    // la app Android.
+    const cuerpo = JSON.stringify({
+      titulo: payload.titulo,
+      cuerpo: payload.cuerpo,
+      url: payload.url,
+    });
 
     await Promise.all(
       suscripciones.map(async (s) => {

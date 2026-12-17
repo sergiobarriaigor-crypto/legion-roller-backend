@@ -462,9 +462,10 @@ export class ReportesService {
     await this.push.enviarAMiembros(
       admins.map((a) => a.id),
       {
-        titulo: 'Legión Roller',
-        cuerpo: 'Hay un reporte del mapa denunciado para revisar.',
+        titulo: 'Reporte del mapa por revisar',
+        cuerpo: 'Hay un reporte denunciado esperando revisión.',
         url: '/admin',
+        categoria: 'admin',
       },
     );
   }

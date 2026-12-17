@@ -10,6 +10,7 @@ import { promises as fs } from 'node:fs';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
+import { DORADO, ROJO, VERDE } from '../notificaciones-push/categorias-push';
 import {
   borrarArchivoSiNadieLoUsa,
   publicarConArchivos,
@@ -788,17 +789,35 @@ export class RutasComunidadService {
         resultado.fotos.fotoMiniUrl,
       );
     }
-    const texto = {
-      aprobada: `Tu ruta «${resultado.nombre}» fue aprobada y ya está en el mapa.`,
-      correccion: `Tu ruta «${resultado.nombre}» necesita una corrección. Revisa Mis publicaciones.`,
-      rechazada: `Tu ruta «${resultado.nombre}» no fue aprobada. Revisa Mis publicaciones.`,
-      retirada: `Tu ruta «${resultado.nombre}» fue retirada del mapa. Revisa Mis publicaciones.`,
+    const [titulo, cuerpo, color] = {
+      aprobada: [
+        'Tu ruta fue aprobada',
+        `«${resultado.nombre}» · ya está en el mapa`,
+        VERDE,
+      ],
+      correccion: [
+        'Tu ruta necesita una corrección',
+        `«${resultado.nombre}» · revisa Mis publicaciones`,
+        DORADO,
+      ],
+      rechazada: [
+        'Tu ruta no fue aprobada',
+        `«${resultado.nombre}» · revisa Mis publicaciones`,
+        ROJO,
+      ],
+      retirada: [
+        'Tu ruta fue retirada',
+        `«${resultado.nombre}» · ya no está en el mapa`,
+        ROJO,
+      ],
     }[resultado.nuevo]!;
     void this.push
       .enviarAMiembros([resultado.autorId], {
-        titulo: 'Legión Roller',
-        cuerpo: texto,
+        titulo,
+        cuerpo,
         url: '/mapa',
+        categoria: 'rutas',
+        color,
       })
       .catch((error) =>
         this.logger.warn(`No se pudo avisar al autor: ${error}`),
@@ -870,7 +889,12 @@ export class RutasComunidadService {
     });
     await this.push.enviarAMiembros(
       admins.map((a) => a.id),
-      { titulo: 'Legión Roller', cuerpo, url: '/admin' },
+      {
+        titulo: 'Pendiente de revisión',
+        cuerpo,
+        url: '/admin',
+        categoria: 'admin',
+      },
     );
   }
 }

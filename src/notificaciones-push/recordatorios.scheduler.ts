@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificacionesPushService } from './notificaciones-push.service';
+import { AZUL } from './categorias-push';
 import { combinarFechaHoraChile } from '../common/fecha-chile.util';
 
 const TIPOS_CON_RECORDATORIO = ['rodada', 'evento', 'anuncio'] as const;
@@ -70,11 +71,13 @@ export class RecordatoriosScheduler {
       await this.notificacionesPushService.enviarAMiembros(
         rsvps.map((r) => r.miembroId),
         {
-          titulo: `🔔 ${etiqueta} en ${MINUTOS_ANTES_RECORDATORIO} minutos`,
+          titulo: `${etiqueta} en ${MINUTOS_ANTES_RECORDATORIO} minutos`,
           cuerpo: publicacion.puntoEncuentro
             ? `${publicacion.titulo} · ${publicacion.puntoEncuentro}`
             : publicacion.titulo,
           url: '/comunidad',
+          categoria: 'agenda',
+          color: AZUL,
         },
       );
 

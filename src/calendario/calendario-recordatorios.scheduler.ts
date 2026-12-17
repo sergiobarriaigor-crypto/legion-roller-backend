@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
+import { AZUL } from '../notificaciones-push/categorias-push';
 import { combinarFechaHoraChile } from '../common/fecha-chile.util';
 
 // Mismo criterio que RecordatoriosScheduler (publicaciones/rodadas): un
@@ -49,11 +50,14 @@ export class CalendarioRecordatoriosScheduler {
 
       if (!actividad.aviso24hEnviado && minutosFaltan <= MINUTOS_AVISO_24H) {
         await this.notificacionesPushService.enviarAMiembros(destinatarios, {
-          titulo: '📅 Actividad mañana',
+          titulo: actividad.hora
+            ? `Actividad mañana · ${actividad.hora}`
+            : 'Actividad mañana',
           cuerpo: actividad.puntoEncuentro
             ? `${actividad.titulo} · ${actividad.puntoEncuentro}`
             : actividad.titulo,
           url: '/perfil',
+          categoria: 'agenda',
         });
         await this.prisma.actividadCalendario.update({
           where: { id: actividad.id },
@@ -70,11 +74,13 @@ export class CalendarioRecordatoriosScheduler {
         await this.notificacionesPushService.enviarAMiembros(
           [actividad.creadorId],
           {
-            titulo: '📅 Tu actividad está por empezar',
+            titulo: 'Tu actividad está por empezar',
             cuerpo: actividad.puntoEncuentro
               ? `${actividad.titulo} · ${actividad.puntoEncuentro}`
               : actividad.titulo,
             url: '/perfil',
+            categoria: 'agenda',
+            color: AZUL,
           },
         );
         await this.prisma.actividadCalendario.update({
