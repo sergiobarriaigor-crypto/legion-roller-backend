@@ -102,7 +102,11 @@ const descargar = (url: string) => {
   return request(app.getHttpServer()).get(pathname + search);
 };
 
-const perfil = () => new PerfilService(db);
+const perfil = () =>
+  new PerfilService(db, {
+    ocultosPara: async () => [],
+    hayBloqueoEntre: async () => false,
+  } as any);
 const registrar = (fotoUrl: string) =>
   new AuthService(db, {} as any).registrar({
     nombre: 'Nuevo',

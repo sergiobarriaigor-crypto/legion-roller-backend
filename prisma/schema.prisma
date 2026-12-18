@@ -1104,6 +1104,20 @@ model Denuncia {
   @@index([estado, contenidoTipo])
 }
 
+// Bloqueo entre integrantes (lo decide cada persona, no el Admin): quien bloquea
+// deja de ver el contenido de la otra y no pueden escribirse por chat privado,
+// en los dos sentidos. La persona bloqueada no recibe ningun aviso. Sin FK,
+// igual que Denuncia: si una cuenta se elimina, el bloqueo queda sin efecto.
+model BloqueoUsuario {
+  id           Int      @id @default(autoincrement())
+  bloqueadorId Int
+  bloqueadoId  Int
+  creadoEn     DateTime @default(now())
+
+  @@unique([bloqueadorId, bloqueadoId])
+  @@index([bloqueadoId])
+}
+
 // Historial de sanciones por convivencia en el chat grupal. Solo la crea un
 // moderador (Admin); nada se sanciona solo. Sin FK, igual que Denuncia: el
 // historial sobrevive aunque la cuenta se elimine (queda anonimizada) o el

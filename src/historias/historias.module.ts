@@ -15,5 +15,7 @@ import { HistoriasLimpiezaScheduler } from './historias-limpieza.scheduler';
   ],
   controllers: [HistoriasController],
   providers: [HistoriasService, HistoriasGateway, HistoriasLimpiezaScheduler],
+  // ConvivenciaModule lo usa para ocultar una historia denunciada.
+  exports: [HistoriasService],
 })
 export class HistoriasModule {}

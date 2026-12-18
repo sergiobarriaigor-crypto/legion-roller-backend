@@ -44,6 +44,7 @@ function crearPosts(opciones: { total: number; yaExiste?: boolean }) {
     prisma as any,
     {} as any,
     { enviarAMiembros: enviar } as any,
+    { ocultosPara: jest.fn().mockResolvedValue([]) } as any,
   );
   return { servicio, enviar, prisma };
 }
@@ -71,6 +72,7 @@ function crearHistorias(opciones: { total: number; yaExiste?: boolean }) {
     prisma as any,
     gateway as any,
     { enviarAMiembros: enviar } as any,
+    { ocultosPara: jest.fn().mockResolvedValue([]) } as any,
   );
   return { servicio, enviar, prisma };
 }

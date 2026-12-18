@@ -59,14 +59,19 @@ function servicios() {
   };
   const gateway: any = { emitir: () => {} };
   const presencia: any = { estaConectado: () => false };
-  const chat = new ChatService(db, gateway, presencia, push);
+  // Sin bloqueos entre integrantes: estas pruebas son de archivos, no de eso.
+  const bloqueos: any = {
+    ocultosPara: async () => [],
+    hayBloqueoEntre: async () => false,
+  };
+  const chat = new ChatService(db, gateway, presencia, push, bloqueos);
   const calendario = new CalendarioService(db, push);
   return {
     chat,
     calendario,
-    perfil: new PerfilService(db),
-    posts: new PostsService(db, chat, push),
-    historias: new HistoriasService(db, gateway, push),
+    perfil: new PerfilService(db, bloqueos),
+    posts: new PostsService(db, chat, push, bloqueos),
+    historias: new HistoriasService(db, gateway, push, bloqueos),
     fichas: new EmprendedoresService(db, chat, push),
     publicaciones: new PublicacionesService(db),
     registro: new AuthService(db, {} as any),

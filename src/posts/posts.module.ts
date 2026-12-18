@@ -9,5 +9,7 @@ import { PostsLimpiezaScheduler } from './posts-limpieza.scheduler';
   imports: [ChatModule, NotificacionesPushModule],
   controllers: [PostsController],
   providers: [PostsService, PostsLimpiezaScheduler],
+  // ConvivenciaModule lo usa para ocultar una publicación denunciada.
+  exports: [PostsService],
 })
 export class PostsModule {}

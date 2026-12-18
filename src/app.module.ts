@@ -20,6 +20,7 @@ import { FlyoverModule } from './flyover/flyover.module';
 import { ReportesModule } from './reportes/reportes.module';
 import { RutasComunidadModule } from './rutas-comunidad/rutas-comunidad.module';
 import { ConvivenciaModule } from './convivencia/convivencia.module';
+import { BloqueosModule } from './bloqueos/bloqueos.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { ConvivenciaModule } from './convivencia/convivencia.module';
     ReportesModule,
     RutasComunidadModule,
     ConvivenciaModule,
+    BloqueosModule,
   ],
   controllers: [AppController],
   providers: [AppService],

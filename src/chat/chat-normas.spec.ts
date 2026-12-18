@@ -25,6 +25,7 @@ function crear(aceptadas: Date | null) {
     {} as any,
     {} as any,
     {} as any,
+    { hayBloqueoEntre: jest.fn().mockResolvedValue(false) } as any,
   );
   return { servicio, prisma };
 }

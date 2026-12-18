@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { BloqueosService } from '../bloqueos/bloqueos.service';
 import { MensajeDto } from './dto/mensaje.dto';
 import { ChatGateway } from './chat.gateway';
 import { ChatPresenceService } from './chat-presence.service';
@@ -39,6 +40,7 @@ export class ChatService {
     private gateway: ChatGateway,
     private presencia: ChatPresenceService,
     private notificacionesPushService: NotificacionesPushService,
+    private bloqueos: BloqueosService,
   ) {}
 
   salaIndividual(id1: number, id2: number): string {
@@ -74,6 +76,17 @@ export class ChatService {
     }
   }
 
+  // Chat privado con una persona bloqueada (en cualquier sentido): no se puede
+  // escribir. El mensaje es neutro a propósito: no revela quién bloqueó.
+  private async verificarSinBloqueo(sala: string, miembroId: number) {
+    const par = this.parseSalaIndividual(sala);
+    if (!par) return;
+    const otroId = par[0] === miembroId ? par[1] : par[0];
+    if (await this.bloqueos.hayBloqueoEntre(miembroId, otroId)) {
+      throw new ForbiddenException('No se pudo enviar el mensaje.');
+    }
+  }
+
   private limiteVigencia(esGrupal: boolean) {
     const dias = esGrupal ? DIAS_VIGENCIA_GRUPAL : DIAS_VIGENCIA_CHAT;
     return new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
@@ -83,7 +96,16 @@ export class ChatService {
     const limiteGrupal = this.limiteVigencia(true);
     const limiteDm = this.limiteVigencia(false);
 
-    const grupal = await this.resumenSala(SALA_GRUPAL, miembroId, limiteGrupal);
+    // Personas bloqueadas (en cualquier sentido): sus chats no aparecen y sus
+    // mensajes del grupal no cuentan ni se muestran como «último mensaje».
+    const ocultos = await this.bloqueos.ocultosPara(miembroId);
+
+    const grupal = await this.resumenSala(
+      SALA_GRUPAL,
+      miembroId,
+      limiteGrupal,
+      ocultos,
+    );
 
     const salasIndividuales = await this.prisma.mensajeChat.findMany({
       where: { sala: { startsWith: 'dm-' }, createdAt: { gte: limiteDm } },
@@ -103,6 +125,7 @@ export class ChatService {
       const par = this.parseSalaIndividual(sala);
       if (!par || !par.includes(miembroId)) continue;
       const otroId = par[0] === miembroId ? par[1] : par[0];
+      if (ocultos.includes(otroId)) continue;
       const otro = await this.prisma.miembro.findUnique({
         where: { id: otroId },
         select: { nombre: true, fotoUrl: true },
@@ -128,9 +151,18 @@ export class ChatService {
     return { grupal, individuales };
   }
 
-  private async resumenSala(sala: string, miembroId: number, limite: Date) {
+  private async resumenSala(
+    sala: string,
+    miembroId: number,
+    limite: Date,
+    ocultos: number[] = [],
+  ) {
     const ultimoMensaje = await this.prisma.mensajeChat.findFirst({
-      where: { sala, createdAt: { gte: limite } },
+      where: {
+        sala,
+        createdAt: { gte: limite },
+        ...(ocultos.length > 0 ? { autorId: { notIn: ocultos } } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       include: { autor: { select: { nombre: true } } },
     });
@@ -144,7 +176,10 @@ export class ChatService {
       where: {
         sala,
         createdAt: { gte: limite, gt: leidoHasta },
-        autorId: { not: miembroId },
+        autorId: {
+          not: miembroId,
+          ...(ocultos.length ? { notIn: ocultos } : {}),
+        },
       },
     });
 
@@ -165,12 +200,24 @@ export class ChatService {
     this.verificarAcceso(sala, miembroId);
     const limite = this.limiteVigencia(sala === SALA_GRUPAL);
 
+    // Personas bloqueadas (en cualquier sentido): sus mensajes no se ven. En un
+    // chat privado con una de ellas la conversación aparece vacía.
+    const ocultos = await this.bloqueos.ocultosPara(miembroId);
+    const parDm = this.parseSalaIndividual(sala);
+    if (
+      parDm &&
+      ocultos.includes(parDm[0] === miembroId ? parDm[1] : parDm[0])
+    ) {
+      return [];
+    }
+
     const [mensajes, totalMiembros] = await Promise.all([
       this.prisma.mensajeChat.findMany({
         where: {
           sala,
           createdAt: { gte: limite },
           ocultamientos: { none: { miembroId } },
+          ...(ocultos.length > 0 ? { autorId: { notIn: ocultos } } : {}),
         },
         orderBy: { createdAt: 'asc' },
         include: {
@@ -410,6 +457,7 @@ export class ChatService {
   ) {
     this.verificarAcceso(sala, autorId);
     if (sala === SALA_GRUPAL) await this.verificarNormasGrupal(autorId);
+    await this.verificarSinBloqueo(sala, autorId);
 
     const texto = dto.texto?.trim() ?? '';
     if (!texto && !dto.adjuntoTipo) {
@@ -1037,7 +1085,10 @@ export class ChatService {
 
   // Estado combinado para el encabezado del chat 1 a 1 (prioridad de mayor a
   // menor): patinando ahora/en ruta > en línea > última conexión.
-  async estadoDeMiembro(otroId: number) {
+  async estadoDeMiembro(otroId: number, miembroIdActual: number) {
+    if (await this.bloqueos.hayBloqueoEntre(otroId, miembroIdActual)) {
+      return { patinando: null, enLinea: false, ultimaConexion: null };
+    }
     const limite = new Date(
       Date.now() - HORAS_VIGENCIA_PATINANDO * 60 * 60 * 1000,
     );
@@ -1062,8 +1113,10 @@ export class ChatService {
     };
   }
 
-  async miembros() {
+  async miembros(miembroIdActual: number) {
+    const ocultos = await this.bloqueos.ocultosPara(miembroIdActual);
     return this.prisma.miembro.findMany({
+      where: ocultos.length > 0 ? { id: { notIn: ocultos } } : undefined,
       orderBy: { nombre: 'asc' },
       select: { id: true, nombre: true, fotoUrl: true, categoria: true },
     });
@@ -1077,10 +1130,14 @@ export class ChatService {
     // usa la vigencia de DM.
     const limite = this.limiteVigencia(false);
 
+    const ocultos = await this.bloqueos.ocultosPara(miembroId);
     const mensajes = await this.prisma.mensajeChat.findMany({
       where: {
         referenciaTipo: { in: ['post', 'emprendedor'] },
-        autorId: { not: miembroId },
+        autorId: {
+          not: miembroId,
+          ...(ocultos.length > 0 ? { notIn: ocultos } : {}),
+        },
         sala: { startsWith: 'dm-' },
         createdAt: { gte: limite },
       },

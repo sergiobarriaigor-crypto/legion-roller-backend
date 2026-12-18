@@ -34,8 +34,8 @@ export class PerfilController {
   }
 
   @Get(':id')
-  ver(@Param('id', ParseIntPipe) id: number) {
-    return this.perfilService.perfilPublico(id);
+  ver(@Req() req: RequestConUsuario, @Param('id', ParseIntPipe) id: number) {
+    return this.perfilService.perfilVisible(id, req.user.id);
   }
 
   @Patch('tecnicas/:tecnica')

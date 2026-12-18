@@ -12,7 +12,11 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { ConvivenciaService } from './convivencia.service';
-import { DenunciarMensajeDto, ModerarMensajeDto } from './dto/convivencia.dto';
+import {
+  DenunciarContenidoDto,
+  DenunciarMensajeDto,
+  ModerarMensajeDto,
+} from './dto/convivencia.dto';
 
 interface RequestConUsuario {
   user: { id: number };
@@ -47,10 +51,41 @@ export class ConvivenciaController {
     return this.convivencia.denunciar(req.user.id, dto);
   }
 
+  // Publicación, comentario, historia o perfil de otra persona.
+  @Post('denuncias/contenido')
+  denunciarContenido(
+    @Req() req: RequestConUsuario,
+    @Body() dto: DenunciarContenidoDto,
+  ) {
+    return this.convivencia.denunciarContenido(req.user.id, dto);
+  }
+
   @Roles('admin')
   @Get('moderacion')
   cola() {
     return this.convivencia.cola();
+  }
+
+  @Roles('admin')
+  @Get('moderacion-contenido')
+  colaContenido() {
+    return this.convivencia.colaContenido();
+  }
+
+  @Roles('admin')
+  @Post('moderacion-contenido/:tipo/:contenidoId')
+  moderarContenido(
+    @Req() req: RequestConUsuario,
+    @Param('tipo') tipo: string,
+    @Param('contenidoId', ParseIntPipe) contenidoId: number,
+    @Body() dto: ModerarMensajeDto,
+  ) {
+    return this.convivencia.moderarContenido(
+      req.user.id,
+      tipo,
+      contenidoId,
+      dto,
+    );
   }
 
   @Roles('admin')

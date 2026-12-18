@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { BloqueosService } from '../bloqueos/bloqueos.service';
 import type { Miembro } from '../../generated/prisma/client';
 import {
   borrarArchivoSiNadieLoUsa,
@@ -37,7 +38,22 @@ const TECNICAS_VALIDAS = [
 
 @Injectable()
 export class PerfilService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private bloqueos: BloqueosService,
+  ) {}
+
+  // Perfil de otra persona: si hay un bloqueo entre ambas (en cualquier sentido)
+  // se responde como si no existiera, sin revelar quién bloqueó a quién.
+  async perfilVisible(miembroId: number, miembroIdActual: number) {
+    if (
+      miembroId !== miembroIdActual &&
+      (await this.bloqueos.hayBloqueoEntre(miembroId, miembroIdActual))
+    ) {
+      throw new NotFoundException('Esta persona no está disponible.');
+    }
+    return this.perfilPublico(miembroId);
+  }
 
   // Ajuste: los stats ya no se recalculan en vivo sumando Recorrido — se leen
   // directo de los contadores permanentes del Miembro (ver
@@ -228,6 +244,9 @@ export class PerfilService {
       );
     }
     await this.obtenerOFallar(paraId);
+    if (await this.bloqueos.hayBloqueoEntre(deId, paraId)) {
+      throw new NotFoundException('Esta persona no está disponible.');
+    }
     const reconocimiento = await this.prisma.reconocimientoRecibido.create({
       data: { deId, paraId, texto },
     });
@@ -237,6 +256,12 @@ export class PerfilService {
   // Visible para cualquiera (como un mini-feed de posts dentro del perfil).
   async galeriaDe(miembroId: number, miembroIdSolicitante: number) {
     await this.obtenerOFallar(miembroId);
+    if (
+      miembroId !== miembroIdSolicitante &&
+      (await this.bloqueos.hayBloqueoEntre(miembroId, miembroIdSolicitante))
+    ) {
+      return [];
+    }
     const fotos = await this.prisma.fotoGaleria.findMany({
       where: { miembroId },
       orderBy: { createdAt: 'desc' },

@@ -4,6 +4,10 @@
 jest.mock('../prisma/prisma.service', () => ({ PrismaService: class {} }));
 jest.mock('../auth/auth.service', () => ({ AuthService: class {} }));
 jest.mock('../chat/chat.service', () => ({ ChatService: class {} }));
+jest.mock('../posts/posts.service', () => ({ PostsService: class {} }));
+jest.mock('../historias/historias.service', () => ({
+  HistoriasService: class {},
+}));
 jest.mock('../notificaciones-push/notificaciones-push.service', () => ({
   NotificacionesPushService: class {},
 }));
@@ -91,6 +95,8 @@ function crear(
     auth as any,
     chat as any,
     push as any,
+    {} as any,
+    {} as any,
   );
   return { servicio, prisma, auth, chat, push };
 }

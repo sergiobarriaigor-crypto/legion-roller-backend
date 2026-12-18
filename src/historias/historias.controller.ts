@@ -103,8 +103,11 @@ export class HistoriasController {
 
   @UseGuards(JwtAuthGuard)
   @Get(':id/comentarios')
-  comentarios(@Param('id', ParseIntPipe) id: number) {
-    return this.historiasService.comentariosDe(id);
+  comentarios(
+    @Req() req: RequestConUsuario,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.historiasService.comentariosDe(id, req.user.id);
   }
 
   @UseGuards(JwtAuthGuard)

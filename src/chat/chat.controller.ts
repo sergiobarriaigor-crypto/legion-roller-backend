@@ -35,8 +35,11 @@ export class ChatController {
   }
 
   @Get('estado/:miembroId')
-  estado(@Param('miembroId', ParseIntPipe) miembroId: number) {
-    return this.chatService.estadoDeMiembro(miembroId);
+  estado(
+    @Req() req: RequestConUsuario,
+    @Param('miembroId', ParseIntPipe) miembroId: number,
+  ) {
+    return this.chatService.estadoDeMiembro(miembroId, req.user.id);
   }
 
   @Get('mensajes/:sala')
@@ -172,8 +175,8 @@ export class ChatController {
   }
 
   @Get('miembros')
-  miembros() {
-    return this.chatService.miembros();
+  miembros(@Req() req: RequestConUsuario) {
+    return this.chatService.miembros(req.user.id);
   }
 
   // Para la campana del header: publicaciones o fichas de emprendedor que me

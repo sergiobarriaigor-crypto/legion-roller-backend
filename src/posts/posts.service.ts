@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ChatService } from '../chat/chat.service';
+import { BloqueosService } from '../bloqueos/bloqueos.service';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
 import {
   RegistroMeGusta,
@@ -40,13 +41,24 @@ export class PostsService {
     private prisma: PrismaService,
     private chat: ChatService,
     private notificacionesPushService: NotificacionesPushService,
+    private bloqueos: BloqueosService,
   ) {}
 
-  async listar(autorId?: number) {
+  async listar(autorId?: number, miembroIdActual?: number) {
     const limite = new Date(Date.now() - DIAS_VIGENCIA_POST * MS_POR_DIA);
 
+    // Personas bloqueadas (en cualquier sentido): su contenido no se ve.
+    const ocultos = await this.bloqueos.ocultosPara(miembroIdActual);
+    if (autorId && ocultos.includes(autorId)) return [];
+
     const posts = await this.prisma.post.findMany({
-      where: { createdAt: { gte: limite }, ...(autorId ? { autorId } : {}) },
+      where: {
+        createdAt: { gte: limite },
+        ...(autorId ? { autorId } : {}),
+        ...(ocultos.length > 0 && !autorId
+          ? { autorId: { notIn: ocultos } }
+          : {}),
+      },
       orderBy: { createdAt: 'desc' },
       include: {
         autor: { select: { id: true, nombre: true, fotoUrl: true } },
@@ -502,8 +514,12 @@ export class PostsService {
   async comentariosDe(postId: number, miembroIdActual: number) {
     await this.obtenerOFallar(postId);
 
+    const ocultos = await this.bloqueos.ocultosPara(miembroIdActual);
     const comentarios = await this.prisma.comentarioPost.findMany({
-      where: { postId },
+      where: {
+        postId,
+        ...(ocultos.length > 0 ? { autorId: { notIn: ocultos } } : {}),
+      },
       orderBy: { createdAt: 'asc' },
       include: {
         autor: { select: { id: true, nombre: true, fotoUrl: true } },

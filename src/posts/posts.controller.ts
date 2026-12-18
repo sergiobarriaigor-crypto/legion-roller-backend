@@ -12,6 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
 import { PostsService } from './posts.service';
 import { CrearPostDto } from './dto/crear-post.dto';
 import { ActualizarPostDto } from './dto/actualizar-post.dto';
@@ -26,9 +27,17 @@ interface RequestConUsuario {
 export class PostsController {
   constructor(private postsService: PostsService) {}
 
+  // Público, pero si viene con sesión se esconde lo de personas bloqueadas.
+  @UseGuards(OptionalJwtAuthGuard)
   @Get()
-  listar(@Query('autorId') autorId?: string) {
-    return this.postsService.listar(autorId ? Number(autorId) : undefined);
+  listar(
+    @Req() req: { user: { id: number } | null },
+    @Query('autorId') autorId?: string,
+  ) {
+    return this.postsService.listar(
+      autorId ? Number(autorId) : undefined,
+      req.user?.id,
+    );
   }
 
   @UseGuards(JwtAuthGuard)

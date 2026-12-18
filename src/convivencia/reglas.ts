@@ -32,6 +32,25 @@ export type Accion = (typeof ACCIONES)[number];
 // Tipo de contenido con el que se guarda la denuncia en la tabla Denuncia.
 export const TIPO_CONTENIDO_CHAT = 'mensaje_chat';
 
+// Contenido de integrantes que también se puede denunciar (además del chat
+// grupal, que tiene su propia cola). Es el `contenidoTipo` de la tabla Denuncia.
+export const TIPOS_CONTENIDO_USUARIO = [
+  'post',
+  'comentario_post',
+  'historia',
+  'comentario_historia',
+  'perfil',
+] as const;
+export type TipoContenidoUsuario = (typeof TIPOS_CONTENIDO_USUARIO)[number];
+
+export const ETIQUETA_TIPO_CONTENIDO: Record<TipoContenidoUsuario, string> = {
+  post: 'Publicación',
+  comentario_post: 'Comentario en publicación',
+  historia: 'Historia',
+  comentario_historia: 'Comentario en historia',
+  perfil: 'Perfil',
+};
+
 // Tope de denuncias por persona en 24 horas (frena el abuso).
 export const MAX_DENUNCIAS_POR_DIA = 10;
 

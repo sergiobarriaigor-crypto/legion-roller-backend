@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { BloqueosService } from '../bloqueos/bloqueos.service';
 import { CrearHistoriaDto } from './dto/crear-historia.dto';
 import { HistoriasGateway } from './historias.gateway';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
@@ -43,6 +44,7 @@ export class HistoriasService {
     private prisma: PrismaService,
     private gateway: HistoriasGateway,
     private notificacionesPushService: NotificacionesPushService,
+    private bloqueos: BloqueosService,
   ) {}
 
   private limiteVigencia() {
@@ -278,8 +280,13 @@ export class HistoriasService {
   }
 
   async listarAgrupadas(miembroIdActual: number) {
+    // Personas bloqueadas (en cualquier sentido): sus historias y ecos no se ven.
+    const ocultos = await this.bloqueos.ocultosPara(miembroIdActual);
     const historias = await this.prisma.historia.findMany({
-      where: { createdAt: { gte: this.limiteVigencia() } },
+      where: {
+        createdAt: { gte: this.limiteVigencia() },
+        ...(ocultos.length > 0 ? { autorId: { notIn: ocultos } } : {}),
+      },
       orderBy: { createdAt: 'asc' },
       include: {
         autor: { select: { id: true, nombre: true, fotoUrl: true } },
@@ -295,6 +302,9 @@ export class HistoriasService {
         // abra la historia, no solo para quien la vio en vivo — por eso se
         // traen completos acá, no solo un conteo.
         ecos: {
+          ...(ocultos.length > 0
+            ? { where: { autorId: { notIn: ocultos } } }
+            : {}),
           orderBy: { createdAt: 'asc' },
           include: { autor: { select: { nombre: true, fotoUrl: true } } },
         },
@@ -654,11 +664,15 @@ export class HistoriasService {
 
   // Visible para cualquiera, como los comentarios de un Post — no es un
   // inbox privado del autor. `respuestaAId` deja armar el hilo en el cliente.
-  async comentariosDe(historiaId: number) {
+  async comentariosDe(historiaId: number, miembroIdActual: number) {
     await this.obtenerOFallar(historiaId);
 
+    const ocultos = await this.bloqueos.ocultosPara(miembroIdActual);
     const comentarios = await this.prisma.comentarioHistoria.findMany({
-      where: { historiaId },
+      where: {
+        historiaId,
+        ...(ocultos.length > 0 ? { autorId: { notIn: ocultos } } : {}),
+      },
       orderBy: { createdAt: 'asc' },
       include: {
         autor: { select: { id: true, nombre: true, fotoUrl: true } },

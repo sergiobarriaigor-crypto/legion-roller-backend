@@ -6,7 +6,29 @@ import {
   IsString,
   MaxLength,
 } from 'class-validator';
-import { ACCIONES, DIAS_SUSPENSION, MOTIVOS } from '../reglas';
+import {
+  ACCIONES,
+  DIAS_SUSPENSION,
+  MOTIVOS,
+  TIPOS_CONTENIDO_USUARIO,
+} from '../reglas';
+
+// Denuncia de una publicación, comentario, historia o perfil.
+export class DenunciarContenidoDto {
+  @IsIn(TIPOS_CONTENIDO_USUARIO)
+  tipo: string;
+
+  @IsInt()
+  contenidoId: number;
+
+  @IsIn(MOTIVOS)
+  motivo: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  detalle?: string;
+}
 
 export class DenunciarMensajeDto {
   @IsInt()
