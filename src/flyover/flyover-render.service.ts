@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import puppeteer from 'puppeteer';
 import ffmpegPath from 'ffmpeg-static';
 import { PrismaService } from '../prisma/prisma.service';
+import { borrarArchivoSiNadieLoUsa } from '../common/archivos-en-uso';
 import { NotificacionesPushService } from '../notificaciones-push/notificaciones-push.service';
 import { DORADO } from '../notificaciones-push/categorias-push';
 import {
@@ -82,8 +83,30 @@ export class FlyoverRenderService {
     private notificacionesPushService: NotificacionesPushService,
   ) {}
 
+  // Un solo video 3D por persona: cuando el nuevo ya está listo, se borran los anteriores de esa
+  // misma persona (registro y archivo). Se llama recién DESPUÉS de que el nuevo quedó «listo»:
+  // si el nuevo falla, el anterior no se toca. Si un archivo está en una publicación, el archivo
+  // se conserva (borrarArchivoSiNadieLoUsa lo comprueba) y solo se va el registro de la sección 3D.
+  async reemplazarVideosAnteriores(
+    miembroId: number,
+    idNuevo: number,
+  ): Promise<number> {
+    const anteriores = await this.prisma.videoFlyover.findMany({
+      where: { miembroId, estado: 'listo', id: { not: idNuevo } },
+      select: { id: true, videoUrl: true },
+    });
+    for (const anterior of anteriores) {
+      await this.prisma.videoFlyover.delete({ where: { id: anterior.id } });
+      await borrarArchivoSiNadieLoUsa(this.prisma, anterior.videoUrl);
+    }
+    return anteriores.length;
+  }
+
   async procesarJob(videoFlyoverId: number): Promise<void> {
     let dirTemporal: string | null = null;
+    // El mp4 se escribe directo en la carpeta de archivos: si algo falla a mitad, hay que
+    // borrar el archivo a medias para que no quede suelto.
+    let rutaParcial: string | null = null;
     try {
       await this.prisma.videoFlyover.update({
         where: { id: videoFlyoverId },
@@ -121,6 +144,7 @@ export class FlyoverRenderService {
 
       const nombreArchivo = `${Date.now()}-${Math.round(Math.random() * 1e9)}.mp4`;
       const rutaFinal = join(process.cwd(), 'uploads', nombreArchivo);
+      rutaParcial = rutaFinal;
       await this.codificarVideo(dirTemporal, rutaFinal);
 
       const base = process.env.URL_PUBLICA_BACKEND ?? 'http://localhost:4000';
@@ -131,6 +155,19 @@ export class FlyoverRenderService {
         where: { id: videoFlyoverId },
         data: { estado: 'listo', videoUrl, duracionSeg, progreso: 100 },
       });
+      // Ya quedó «listo»: desde acá el archivo es válido y no se debe borrar como parcial.
+      rutaParcial = null;
+
+      // Un fallo al limpiar los anteriores no debe tumbar el video nuevo, que ya está listo.
+      await this.reemplazarVideosAnteriores(
+        job.miembroId,
+        videoFlyoverId,
+      ).catch((err) =>
+        this.logger.error(
+          `No se pudieron borrar los videos 3D anteriores del miembro ${job.miembroId}`,
+          err instanceof Error ? err.stack : err,
+        ),
+      );
 
       await this.notificacionesPushService.enviarAMiembros([job.miembroId], {
         titulo: 'Tu video 3D está listo',
@@ -153,6 +190,9 @@ export class FlyoverRenderService {
           },
         })
         .catch(() => {});
+      if (rutaParcial) {
+        await fs.rm(rutaParcial, { force: true }).catch(() => {});
+      }
     } finally {
       if (dirTemporal) {
         await fs

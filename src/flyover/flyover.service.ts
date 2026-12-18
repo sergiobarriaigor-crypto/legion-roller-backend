@@ -97,6 +97,11 @@ export class FlyoverService {
     });
   }
 
+  // ¿Este pedido sigue esperando su turno en la cola en memoria?
+  estaEnCola(id: number): boolean {
+    return this.colaIds.includes(id);
+  }
+
   private encolar(id: number) {
     this.colaIds.push(id);
     this.tickCola();
