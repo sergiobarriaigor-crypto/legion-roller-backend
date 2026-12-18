@@ -108,7 +108,7 @@ const perfil = () =>
     hayBloqueoEntre: async () => false,
   } as any);
 const registrar = (fotoUrl: string) =>
-  new AuthService(db, {} as any).registrar({
+  new AuthService(db, {} as any, {} as any).registrar({
     nombre: 'Nuevo',
     correo: 'nuevo@test.cl',
     clave: 'Clave-de-prueba',

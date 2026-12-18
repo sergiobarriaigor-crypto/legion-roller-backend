@@ -6,7 +6,8 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
-import { randomBytes, randomInt } from 'crypto';
+import { randomInt } from 'crypto';
+import { CuentaService } from '../cuenta/cuenta.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { RegistroDto } from './dto/registro.dto';
@@ -32,6 +33,7 @@ export class AuthService {
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
+    private cuenta: CuentaService,
   ) {}
 
   private async correoYaRegistrado(correo: string): Promise<boolean> {
@@ -317,27 +319,16 @@ export class AuthService {
   // null, porque sigue siendo @unique) para que ya no pueda iniciar sesión
   // con su correo original; passwordHash también se invalida como defensa
   // adicional.
+  //
+  // Además de anonimizar, borra los datos privados de la persona (ubicación,
+  // recorridos, SOS, avisos del teléfono, solicitud de registro, archivos de
+  // foto...): ver CuentaService. Aquí el contenido que publicó se conserva.
   async eliminarMiembro(id: number) {
     const miembro = await this.prisma.miembro.findUnique({ where: { id } });
     if (!miembro || miembro.rol === 'admin') {
       throw new ForbiddenException('No se puede eliminar a este miembro.');
     }
-    const claveInutil = await bcrypt.hash(randomBytes(16).toString('hex'), 10);
-    await this.prisma.miembro.update({
-      where: { id },
-      data: {
-        nombre: 'Usuario eliminado',
-        correo: `eliminado-${id}@legion-roller.local`,
-        telefono: null,
-        fotoUrl: null,
-        ciudad: null,
-        fechaNacimiento: null,
-        passwordHash: claveInutil,
-        bloqueadoHasta: null,
-        bloqueadoMotivo: null,
-        eliminadoEn: new Date(),
-      },
-    });
+    await this.cuenta.eliminar(id, { borrarContenido: false });
     return { mensaje: 'Cuenta eliminada' };
   }
 }

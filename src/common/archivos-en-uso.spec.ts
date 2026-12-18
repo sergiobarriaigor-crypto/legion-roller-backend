@@ -74,7 +74,7 @@ function servicios() {
     historias: new HistoriasService(db, gateway, push, bloqueos),
     fichas: new EmprendedoresService(db, chat, push),
     publicaciones: new PublicacionesService(db),
-    registro: new AuthService(db, {} as any),
+    registro: new AuthService(db, {} as any, {} as any),
     limpiezaCalendario: new CalendarioLimpiezaScheduler(db, calendario),
     limpiezaVideos: new FlyoverLimpiezaScheduler(db),
   };
