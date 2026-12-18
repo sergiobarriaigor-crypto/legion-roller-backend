@@ -3,6 +3,8 @@ import {
   Punto,
   VISIBLE_MINIMO_M,
   centro,
+  cierreDenunciaTrasRetiro,
+  DIAS_DENUNCIA_TRAS_RETIRO,
   distanciaM,
   largoM,
   etiquetasATexto,
@@ -141,6 +143,17 @@ describe('rutas-comunidad / reglas', () => {
       ]);
       expect(r.promedio).toBe(4.3);
       expect(r.satisfechos).toBe(100);
+    });
+  });
+
+  describe('denuncias de una ruta que su autor retiró', () => {
+    it('se cierran 3 días después del retiro, ni antes ni sin avisar', () => {
+      const retirada = new Date('2026-12-10T12:00:00Z');
+      const cierre = cierreDenunciaTrasRetiro(retirada);
+      expect(DIAS_DENUNCIA_TRAS_RETIRO).toBe(3);
+      expect(cierre.toISOString()).toBe('2026-12-13T12:00:00.000Z');
+      // La fecha original no se modifica.
+      expect(retirada.toISOString()).toBe('2026-12-10T12:00:00.000Z');
     });
   });
 

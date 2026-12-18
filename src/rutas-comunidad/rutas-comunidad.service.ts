@@ -31,6 +31,7 @@ import {
   OCULTO_MINIMO_M,
   Punto,
   centro,
+  cierreDenunciaTrasRetiro,
   etiquetasATexto,
   recortarExtremos,
   resumenAspectos,
@@ -653,7 +654,20 @@ export class RutasComunidadService {
     const [rutasCitadas, comentariosDenunciados] = await Promise.all([
       this.prisma.rutaComunidad.findMany({
         where: { id: { in: rutaIds } },
-        select: { id: true, nombre: true },
+        select: {
+          id: true,
+          nombre: true,
+          estado: true,
+          autorId: true,
+          // Cuándo la retiró su autor (si la retiró un administrador, sus
+          // denuncias ya se cerraron en ese momento).
+          eventos: {
+            where: { accion: 'retirada' },
+            orderBy: { id: 'desc' },
+            take: 1,
+            select: { actorId: true, creadoEn: true },
+          },
+        },
       }),
       this.prisma.valoracionRuta.findMany({
         where: {
@@ -666,6 +680,23 @@ export class RutasComunidadService {
       }),
     ]);
     const nombreRuta = new Map(rutasCitadas.map((r) => [r.id, r.nombre]));
+    // Rutas que su autor retiró: id -> cuándo, y hasta cuándo se ve la denuncia.
+    const ahora = new Date();
+    const retiradas = new Map<number, { retiradaEn: Date; cierraEn: Date }>();
+    for (const r of rutasCitadas) {
+      const ev = r.eventos[0];
+      if (r.estado === 'retirada' && ev && ev.actorId === r.autorId) {
+        retiradas.set(r.id, {
+          retiradaEn: ev.creadoEn,
+          cierraEn: cierreDenunciaTrasRetiro(ev.creadoEn),
+        });
+      }
+    }
+    const vigente = (d: (typeof denuncias)[number]) => {
+      const retiro =
+        d.contenidoTipo === TIPO_RUTA ? retiradas.get(d.contenidoId) : null;
+      return !retiro || retiro.cierraEn > ahora;
+    };
     const autores = await this.autores([
       ...rutas.map((r) => r.autorId),
       ...comentarios.map((c) => c.autorId),
@@ -699,13 +730,19 @@ export class RutasComunidadService {
       pendientes: rutas.filter((r) => r.estado === 'pendiente').map(ficha),
       correcciones: rutas.filter((r) => r.estado === 'correccion').map(ficha),
       publicadas: rutas.filter((r) => r.estado === 'aprobada').map(ficha),
-      denuncias: denuncias.map((d) => {
+      denuncias: denuncias.filter(vigente).map((d) => {
         const comentario = comentariosDenunciados.find(
           (c) => c.id === d.contenidoId,
         );
+        const retiro =
+          d.contenidoTipo === TIPO_RUTA ? retiradas.get(d.contenidoId) : null;
         return {
           id: d.id,
           tipo: d.contenidoTipo === TIPO_RUTA ? 'ruta' : 'comentario',
+          // La retiró su autor: sigue visible hasta `cierraEn` y luego se cierra sola.
+          retiradaPorAutor: Boolean(retiro),
+          retiradaEn: retiro?.retiradaEn ?? null,
+          cierraEn: retiro?.cierraEn ?? null,
           contenidoId: d.contenidoId,
           motivo: d.motivo,
           ruta: nombreRuta.get(
@@ -727,6 +764,56 @@ export class RutasComunidadService {
         oculto: c.oculto,
       })),
     };
+  }
+
+  // Cierra las denuncias pendientes de las rutas que su autor retiró hace más de
+  // DIAS_DENUNCIA_TRAS_RETIRO días. No borra nada: quedan como resueltas, igual que
+  // cuando las cierra un administrador. Lo llama RutasComunidadLimpiezaScheduler.
+  async cerrarDenunciasDeRutasRetiradas(): Promise<number> {
+    const pendientes = await this.prisma.denuncia.findMany({
+      where: { contenidoTipo: TIPO_RUTA, estado: 'pendiente' },
+      select: { contenidoId: true },
+      distinct: ['contenidoId'],
+    });
+    if (pendientes.length === 0) return 0;
+    const rutas = await this.prisma.rutaComunidad.findMany({
+      where: {
+        id: { in: pendientes.map((d) => d.contenidoId) },
+        estado: 'retirada',
+      },
+      select: {
+        id: true,
+        autorId: true,
+        eventos: {
+          where: { accion: 'retirada' },
+          orderBy: { id: 'desc' },
+          take: 1,
+          select: { actorId: true, creadoEn: true },
+        },
+      },
+    });
+    const ahora = new Date();
+    let total = 0;
+    for (const r of rutas) {
+      const ev = r.eventos[0];
+      if (!ev || ev.actorId !== r.autorId) continue;
+      if (cierreDenunciaTrasRetiro(ev.creadoEn) > ahora) continue;
+      const { count } = await this.prisma.denuncia.updateMany({
+        where: {
+          contenidoTipo: TIPO_RUTA,
+          contenidoId: r.id,
+          estado: 'pendiente',
+        },
+        data: {
+          estado: 'resuelta',
+          resueltaPorId: null,
+          resueltaEn: ahora,
+          resolucion: 'retirada por su autor',
+        },
+      });
+      total += count;
+    }
+    return total;
   }
 
   async revisar(adminId: number, id: number, dto: RevisarRutaDto) {

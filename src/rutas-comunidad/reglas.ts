@@ -40,6 +40,16 @@ export const MOTIVOS_DENUNCIA_COMENTARIO = [
   'Es spam',
 ] as const;
 
+// Cuando el autor retira su ruta, las denuncias que tenía siguen visibles para el equipo
+// moderador este tiempo y luego se cierran solas. Si la retira un administrador, sus
+// denuncias se cierran en ese momento.
+export const DIAS_DENUNCIA_TRAS_RETIRO = 3;
+
+export function cierreDenunciaTrasRetiro(retiradaEn: Date): Date {
+  return new Date(
+    retiradaEn.getTime() + DIAS_DENUNCIA_TRAS_RETIRO * 24 * 60 * 60 * 1000,
+  );
+}
 export type Punto = readonly [number, number]; // [lat, lon]
 
 export function distanciaM(a: Punto, b: Punto): number {
