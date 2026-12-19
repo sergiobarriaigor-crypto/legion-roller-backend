@@ -433,7 +433,7 @@ export class PostsService {
         where: { postId: post.id },
         orderBy: { id: 'desc' },
         take: 2,
-        select: { miembro: { select: { nombre: true } } },
+        select: { miembro: { select: { nombre: true, fotoUrl: true } } },
       });
       await this.notificacionesPushService.enviarAMiembros([post.autorId], {
         titulo: textoMeGusta(
@@ -444,6 +444,9 @@ export class PostsService {
         cuerpo: post.titulo,
         url: `/post?post=${post.id}`,
         categoria: 'comunidad',
+        remitente: recientes[0]?.miembro.nombre,
+        avatarUrl: recientes[0]?.miembro.fotoUrl,
+        glifo: 'megusta',
       });
     } catch {
       // el aviso es un extra: si falla, el «me gusta» ya quedó guardado
@@ -493,6 +496,8 @@ export class PostsService {
         cuerpo: previa,
         url: `/post?post=${postId}&comentario=${comentario.id}`,
         categoria: 'comunidad',
+        remitente: comentario.autor.nombre,
+        avatarUrl: comentario.autor.fotoUrl,
       });
     }
 

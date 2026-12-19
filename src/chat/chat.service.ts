@@ -574,7 +574,13 @@ export class ChatService {
       }
     }
 
-    await this.notificarPush(sala, autorId, mensaje.autor.nombre, texto);
+    await this.notificarPush(
+      sala,
+      autorId,
+      mensaje.autor.nombre,
+      texto,
+      mensaje.autor.fotoUrl,
+    );
 
     return resultado;
   }
@@ -587,6 +593,7 @@ export class ChatService {
     autorId: number,
     autorNombre: string,
     texto: string,
+    autorFotoUrl: string | null = null,
   ) {
     let destinatarios: number[];
     const par = this.parseSalaIndividual(sala);
@@ -627,6 +634,9 @@ export class ChatService {
       cuerpo: previa || 'Te envió un adjunto',
       url: `/chat/${sala}`,
       categoria: 'chat',
+      remitente: autorNombre,
+      avatarUrl: autorFotoUrl,
+      grupo: `chat:${sala}`,
     });
   }
 

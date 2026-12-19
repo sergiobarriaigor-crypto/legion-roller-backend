@@ -52,6 +52,7 @@ export class NotificacionesPushController {
     return this.notificacionesPushService.guardarTokenNativo(
       req.user.id,
       dto.token,
+      dto.avisosNativos === true,
     );
   }
 

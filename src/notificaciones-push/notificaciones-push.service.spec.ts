@@ -99,3 +99,135 @@ describe('NotificacionesPushService (aviso fuera de la app)', () => {
     expect(cuerpoWeb).toEqual({ titulo: 'T', cuerpo: 'C', url: '/perfil' });
   });
 });
+
+describe('NotificacionesPushService (app nueva que arma el aviso)', () => {
+  function crearConDispositivos(
+    dispositivos: { token: string; avisosNativos?: boolean }[],
+  ) {
+    const prisma = {
+      suscripcionPush: {
+        findMany: jest.fn().mockResolvedValue([]),
+        deleteMany: jest.fn(),
+      },
+      tokenPushNativo: {
+        findMany: jest.fn().mockResolvedValue(dispositivos),
+        deleteMany: jest.fn(),
+        upsert: jest.fn(),
+      },
+    };
+    return { servicio: new NotificacionesPushService(prisma as any), prisma };
+  }
+
+  beforeEach(() => {
+    sendEachForMulticast.mockReset().mockResolvedValue({ responses: [] });
+    sendNotification.mockReset().mockResolvedValue({});
+  });
+
+  it('a la app nueva le manda solo datos y a la antigua el aviso de siempre', async () => {
+    const { servicio } = crearConDispositivos([
+      { token: 'viejo', avisosNativos: false },
+      { token: 'sinmarca' },
+      { token: 'nuevo', avisosNativos: true },
+    ]);
+    await servicio.enviarAMiembros([1], {
+      titulo: 'Camila',
+      cuerpo: 'Hola',
+      url: '/chat/x',
+      categoria: 'chat',
+    });
+    expect(sendEachForMulticast).toHaveBeenCalledTimes(2);
+    const mensajes = sendEachForMulticast.mock.calls.map((c) => c[0]);
+    const clasico = mensajes.find((m) => m.notification);
+    const nuevo = mensajes.find((m) => !m.notification);
+    expect(clasico.tokens).toEqual(['viejo', 'sinmarca']);
+    expect(nuevo.tokens).toEqual(['nuevo']);
+    expect(nuevo).not.toHaveProperty('notification');
+    expect(nuevo.android.priority).toBe('high');
+  });
+
+  it('el mensaje de solo datos lleva canal, color, insignia, foto y grupo', async () => {
+    const { servicio } = crearConDispositivos([
+      { token: 'n', avisosNativos: true },
+    ]);
+    await servicio.enviarAMiembros([1], {
+      titulo: 'A Camila le gusta tu publicación',
+      cuerpo: 'Ruta del sábado',
+      url: '/post?post=1',
+      categoria: 'comunidad',
+      remitente: 'Camila',
+      avatarUrl: 'https://x.test/uploads/c.jpg',
+      glifo: 'megusta',
+      grupo: 'post:1',
+    });
+    const { data } = sendEachForMulticast.mock.calls[0][0] as {
+      data: Record<string, string>;
+    };
+    expect(data).toEqual({
+      v: '2',
+      titulo: 'A Camila le gusta tu publicación',
+      cuerpo: 'Ruta del sábado',
+      canal: 'legion_comunidad',
+      color: DORADO,
+      glifo: 'megusta',
+      url: '/post?post=1',
+      grupo: 'post:1',
+      remitente: 'Camila',
+      avatar: 'https://x.test/uploads/c.jpg',
+    });
+    // FCM exige que todos los valores de "data" sean texto.
+    expect(Object.values(data).every((v) => typeof v === 'string')).toBe(true);
+  });
+
+  it('sin insignia indicada usa la de la categoría y no manda campos vacíos', async () => {
+    const { servicio } = crearConDispositivos([
+      { token: 'n', avisosNativos: true },
+    ]);
+    await servicio.enviarAMiembros([1], {
+      titulo: 'Actividad mañana',
+      cuerpo: 'Salida nocturna',
+      categoria: 'agenda',
+      avatarUrl: null,
+    });
+    const { data } = sendEachForMulticast.mock.calls[0][0] as {
+      data: Record<string, string>;
+    };
+    expect(data.glifo).toBe('agenda');
+    expect(data).not.toHaveProperty('avatar');
+    expect(data).not.toHaveProperty('url');
+    expect(data).not.toHaveProperty('grupo');
+  });
+
+  it('limpia el token inválido también en el formato nuevo', async () => {
+    const { servicio, prisma } = crearConDispositivos([
+      { token: 'muerto', avisosNativos: true },
+    ]);
+    sendEachForMulticast.mockResolvedValue({
+      responses: [
+        {
+          success: false,
+          error: { code: 'messaging/registration-token-not-registered' },
+        },
+      ],
+    });
+    await servicio.enviarAMiembros([1], { titulo: 'a', cuerpo: 'b' });
+    expect(prisma.tokenPushNativo.deleteMany).toHaveBeenCalledWith({
+      where: { token: { in: ['muerto'] } },
+    });
+  });
+
+  it('guarda si el teléfono sabe armar el aviso (y por defecto no)', async () => {
+    const { servicio, prisma } = crearConDispositivos([]);
+    await servicio.guardarTokenNativo(5, 'tok');
+    await servicio.guardarTokenNativo(5, 'tok', true);
+    expect(prisma.tokenPushNativo.upsert).toHaveBeenNthCalledWith(1, {
+      where: { token: 'tok' },
+      create: { miembroId: 5, token: 'tok', avisosNativos: false },
+      update: { miembroId: 5, avisosNativos: false },
+    });
+    expect(prisma.tokenPushNativo.upsert).toHaveBeenNthCalledWith(2, {
+      where: { token: 'tok' },
+      create: { miembroId: 5, token: 'tok', avisosNativos: true },
+      update: { miembroId: 5, avisosNativos: true },
+    });
+  });
+});

@@ -154,6 +154,8 @@ export class HistoriasGateway implements OnGatewayConnection {
         cuerpo: previa,
         url: `/post?historia=${data.historiaId}&comentario=${comentario.id}`,
         categoria: 'comunidad',
+        remitente: client.data.nombre ?? undefined,
+        avatarUrl: comentario.autor.fotoUrl,
       });
     }
   }

@@ -14,6 +14,31 @@ export type CategoriaPush =
   | 'admin'
   | 'general';
 
+// Dibujito de la insignia del cuadro de color del aviso (lo dibuja la app
+// Android, ver AvisoIcono.java). Si el aviso no dice cuál, se usa el de su
+// categoría.
+export type GlifoPush =
+  | 'chat'
+  | 'megusta'
+  | 'comunidad'
+  | 'agenda'
+  | 'alerta'
+  | 'ruta'
+  | 'estrella'
+  | 'escudo'
+  | 'campana';
+
+export const GLIFO_POR_CATEGORIA: Record<CategoriaPush, GlifoPush> = {
+  chat: 'chat',
+  comunidad: 'comunidad',
+  agenda: 'agenda',
+  rutas: 'ruta',
+  impulsa: 'estrella',
+  seguridad: 'alerta',
+  admin: 'escudo',
+  general: 'campana',
+};
+
 export const DORADO = '#e7c168';
 export const ROJO = '#e5675a';
 export const AZUL = '#4a9de0';

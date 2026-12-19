@@ -172,6 +172,10 @@ model TokenPushNativo {
   miembroId Int
   miembro   Miembro  @relation(fields: [miembroId], references: [id])
   token     String   @unique
+  // true cuando la app de este teléfono sabe armar ella misma el aviso (foto,
+  // cuadro de color, agrupado): recibe un mensaje «solo datos». Las apps
+  // anteriores no lo saben y siguen recibiendo el aviso de siempre.
+  avisosNativos Boolean @default(false)
   createdAt DateTime @default(now())
 }
 

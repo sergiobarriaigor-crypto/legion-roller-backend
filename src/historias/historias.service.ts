@@ -259,7 +259,7 @@ export class HistoriasService {
           },
           include: {
             menciones: true,
-            autor: { select: { nombre: true } },
+            autor: { select: { nombre: true, fotoUrl: true } },
           },
         }),
     );
@@ -273,6 +273,8 @@ export class HistoriasService {
         cuerpo: 'Toca para verla',
         url: '/post',
         categoria: 'comunidad',
+        remitente: historia.autor.nombre,
+        avatarUrl: historia.autor.fotoUrl,
       });
     }
 
@@ -616,7 +618,7 @@ export class HistoriasService {
         where: { historiaId: historia.id },
         orderBy: { id: 'desc' },
         take: 2,
-        select: { miembro: { select: { nombre: true } } },
+        select: { miembro: { select: { nombre: true, fotoUrl: true } } },
       });
       await this.notificacionesPushService.enviarAMiembros([historia.autorId], {
         titulo: textoMeGusta(
@@ -627,6 +629,9 @@ export class HistoriasService {
         cuerpo: 'Toca para verla',
         url: `/post?historia=${historia.id}&reacciones=1`,
         categoria: 'comunidad',
+        remitente: recientes[0]?.miembro.nombre,
+        avatarUrl: recientes[0]?.miembro.fotoUrl,
+        glifo: 'megusta',
       });
     } catch {
       // el aviso es un extra: si falla, el «me gusta» ya quedó guardado

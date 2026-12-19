@@ -6,10 +6,15 @@ import {
   cert,
   type ServiceAccount,
 } from 'firebase-admin/app';
-import { getMessaging } from 'firebase-admin/messaging';
+import { getMessaging, type MulticastMessage } from 'firebase-admin/messaging';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushSuscripcionDto } from './dto/push-suscripcion.dto';
-import { CATEGORIAS_PUSH, type CategoriaPush } from './categorias-push';
+import {
+  CATEGORIAS_PUSH,
+  GLIFO_POR_CATEGORIA,
+  type CategoriaPush,
+  type GlifoPush,
+} from './categorias-push';
 
 interface PayloadPush {
   titulo: string;
@@ -19,6 +24,13 @@ interface PayloadPush {
   categoria?: CategoriaPush;
   // Color del círculo del ícono (por defecto, el de la categoría).
   color?: string;
+  // Solo para la app nueva (el resto lo ignora): quien interactúa (su foto o,
+  // si no tiene, su inicial), el dibujito de la insignia y la clave para
+  // juntar varios avisos en uno (p. ej. los mensajes de un mismo chat).
+  remitente?: string;
+  avatarUrl?: string | null;
+  glifo?: GlifoPush;
+  grupo?: string;
 }
 
 @Injectable()
@@ -87,11 +99,15 @@ export class NotificacionesPushService {
   // mismo token puede reasignarse a otro miembro (reinstalación, logout +
   // login con otra cuenta en el mismo teléfono) -- upsert por token, igual
   // criterio que guardarSuscripcion() por endpoint.
-  async guardarTokenNativo(miembroId: number, token: string) {
+  async guardarTokenNativo(
+    miembroId: number,
+    token: string,
+    avisosNativos = false,
+  ) {
     await this.prisma.tokenPushNativo.upsert({
       where: { token },
-      create: { miembroId, token },
-      update: { miembroId },
+      create: { miembroId, token, avisosNativos },
+      update: { miembroId, avisosNativos },
     });
     return { mensaje: 'Token nativo guardado' };
   }
@@ -110,10 +126,7 @@ export class NotificacionesPushService {
     ]);
     await Promise.all([
       this.enviarASuscripciones(suscripciones, payload),
-      this.enviarATokensNativos(
-        tokensNativos.map((t) => t.token),
-        payload,
-      ),
+      this.enviarATokensNativos(tokensNativos, payload),
     ]);
   }
 
@@ -131,34 +144,84 @@ export class NotificacionesPushService {
     ]);
     await Promise.all([
       this.enviarASuscripciones(suscripciones, payload),
-      this.enviarATokensNativos(
-        tokensNativos.map((t) => t.token),
-        payload,
-      ),
+      this.enviarATokensNativos(tokensNativos, payload),
     ]);
   }
 
   // Si Firebase Admin no quedó inicializado (sin FIREBASE_SERVICE_ACCOUNT_JSON
   // configurada), se omite en silencio -- mismo criterio que las VAPID keys
   // vacías arriba, no debe tumbar el resto del envío (Web Push).
-  private async enviarATokensNativos(tokens: string[], payload: PayloadPush) {
-    if (tokens.length === 0 || !getApps().length) return;
+  private async enviarATokensNativos(
+    dispositivos: { token: string; avisosNativos?: boolean }[],
+    payload: PayloadPush,
+  ) {
+    if (dispositivos.length === 0 || !getApps().length) return;
 
+    // Dos formatos según lo que sepa hacer la app de cada teléfono: la nueva
+    // arma ella misma el aviso (necesita un mensaje «solo datos»); las
+    // anteriores solo muestran el aviso que arma el sistema.
+    const nuevos = dispositivos
+      .filter((d) => d.avisosNativos === true)
+      .map((d) => d.token);
+    const clasicos = dispositivos
+      .filter((d) => d.avisosNativos !== true)
+      .map((d) => d.token);
+
+    await Promise.all([
+      this.enviarClasicos(clasicos, payload),
+      this.enviarNuevos(nuevos, payload),
+    ]);
+  }
+
+  private async enviarClasicos(tokens: string[], payload: PayloadPush) {
+    if (tokens.length === 0) return;
     const categoria = CATEGORIAS_PUSH[payload.categoria ?? 'general'];
+    await this.enviarLote(tokens, {
+      notification: { title: payload.titulo, body: payload.cuerpo },
+      data: payload.url ? { url: payload.url } : undefined,
+      android: {
+        priority: 'high',
+        notification: {
+          channelId: categoria.canal,
+          color: payload.color ?? categoria.color,
+          priority: 'max',
+          visibility: 'public',
+        },
+      },
+    });
+  }
+
+  // Mensaje «solo datos»: no trae bloque de notificación, así que el sistema
+  // no muestra nada por su cuenta y la app (AvisosFirebaseService.java) arma
+  // el aviso con foto, cuadro de color, insignia y agrupado. Todos los
+  // valores van como texto (regla de FCM).
+  private async enviarNuevos(tokens: string[], payload: PayloadPush) {
+    if (tokens.length === 0) return;
+    const categoriaId = payload.categoria ?? 'general';
+    const categoria = CATEGORIAS_PUSH[categoriaId];
+    const data: Record<string, string> = {
+      v: '2',
+      titulo: payload.titulo,
+      cuerpo: payload.cuerpo,
+      canal: categoria.canal,
+      color: payload.color ?? categoria.color,
+      glifo: payload.glifo ?? GLIFO_POR_CATEGORIA[categoriaId],
+    };
+    if (payload.url) data.url = payload.url;
+    if (payload.grupo) data.grupo = payload.grupo;
+    if (payload.remitente) data.remitente = payload.remitente;
+    if (payload.avatarUrl) data.avatar = payload.avatarUrl;
+    await this.enviarLote(tokens, { data, android: { priority: 'high' } });
+  }
+
+  private async enviarLote(
+    tokens: string[],
+    mensaje: Omit<MulticastMessage, 'tokens'>,
+  ) {
     try {
       const respuesta = await getMessaging().sendEachForMulticast({
         tokens,
-        notification: { title: payload.titulo, body: payload.cuerpo },
-        data: payload.url ? { url: payload.url } : undefined,
-        android: {
-          priority: 'high',
-          notification: {
-            channelId: categoria.canal,
-            color: payload.color ?? categoria.color,
-            priority: 'max',
-            visibility: 'public',
-          },
-        },
+        ...mensaje,
       });
 
       const tokensInvalidos: string[] = [];

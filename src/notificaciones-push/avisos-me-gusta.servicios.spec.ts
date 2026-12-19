@@ -32,12 +32,15 @@ function crearPosts(opciones: { total: number; yaExiste?: boolean }) {
       delete: jest.fn(),
       create: jest.fn(),
       count: jest.fn().mockResolvedValue(opciones.total),
-      findMany: jest
-        .fn()
-        .mockResolvedValue([
-          { miembro: { nombre: 'Camila Rojas' } },
-          { miembro: { nombre: 'Pedro Soto' } },
-        ]),
+      findMany: jest.fn().mockResolvedValue([
+        {
+          miembro: {
+            nombre: 'Camila Rojas',
+            fotoUrl: 'https://x.test/c.jpg',
+          },
+        },
+        { miembro: { nombre: 'Pedro Soto', fotoUrl: null } },
+      ]),
     },
   };
   const servicio = new PostsService(
@@ -62,9 +65,14 @@ function crearHistorias(opciones: { total: number; yaExiste?: boolean }) {
       delete: jest.fn(),
       create: jest.fn(),
       count: jest.fn().mockResolvedValue(opciones.total),
-      findMany: jest
-        .fn()
-        .mockResolvedValue([{ miembro: { nombre: 'Camila Rojas' } }]),
+      findMany: jest.fn().mockResolvedValue([
+        {
+          miembro: {
+            nombre: 'Camila Rojas',
+            fotoUrl: 'https://x.test/c.jpg',
+          },
+        },
+      ]),
     },
   };
   const gateway = { emitirReaccion: jest.fn().mockResolvedValue(undefined) };
@@ -87,6 +95,9 @@ describe('aviso de «me gusta» en publicaciones', () => {
       cuerpo: 'Ruta del sábado',
       url: '/post?post=7',
       categoria: 'comunidad',
+      remitente: 'Camila Rojas',
+      avatarUrl: 'https://x.test/c.jpg',
+      glifo: 'megusta',
     });
   });
 
@@ -141,6 +152,9 @@ describe('aviso de «me gusta» en historias', () => {
       cuerpo: 'Toca para verla',
       url: '/post?historia=5&reacciones=1',
       categoria: 'comunidad',
+      remitente: 'Camila Rojas',
+      avatarUrl: 'https://x.test/c.jpg',
+      glifo: 'megusta',
     });
   });
 
