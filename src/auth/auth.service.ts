@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -11,6 +12,7 @@ import { CuentaService } from '../cuenta/cuenta.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { RegistroDto } from './dto/registro.dto';
+import { MENSAJE_EDAD_MINIMA, cumpleEdadMinima } from './edad-minima';
 import { publicarFotoDeRegistro } from '../common/archivos-en-uso';
 
 // Sin caracteres que se confunden al dictarlos (0/O, 1/l/I). Lleva siempre al
@@ -127,6 +129,11 @@ export class AuthService {
   }
 
   async registrar(dto: RegistroDto) {
+    // Edad mínima (la misma que se declaró en Google Play). Se revisa primero
+    // y no revela nada sobre otras cuentas.
+    if (!cumpleEdadMinima(dto.fechaNacimiento)) {
+      throw new BadRequestException(MENSAJE_EDAD_MINIMA);
+    }
     if (await this.correoYaRegistrado(dto.correo)) {
       throw new ConflictException('Ese correo ya tiene una cuenta o solicitud');
     }
