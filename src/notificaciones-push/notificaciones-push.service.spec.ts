@@ -197,6 +197,45 @@ describe('NotificacionesPushService (app nueva que arma el aviso)', () => {
     expect(data).not.toHaveProperty('grupo');
   });
 
+  it('si el aviso pide reemplazo, la app nueva lo sabe y la antigua usa etiqueta', async () => {
+    const { servicio } = crearConDispositivos([
+      { token: 'viejo', avisosNativos: false },
+      { token: 'nuevo', avisosNativos: true },
+    ]);
+    await servicio.enviarAMiembros([1], {
+      titulo: 'A Camila y Pedro les gusta tu publicación',
+      cuerpo: 'Ruta',
+      categoria: 'comunidad',
+      grupo: 'megusta:post:7',
+      reemplaza: true,
+    });
+    const mensajes = sendEachForMulticast.mock.calls.map((c) => c[0]);
+    const nuevo = mensajes.find((m) => !m.notification);
+    const clasico = mensajes.find((m) => m.notification);
+    expect(nuevo.data.grupo).toBe('megusta:post:7');
+    expect(nuevo.data.reemplaza).toBe('1');
+    expect(clasico.android.notification.tag).toBe('megusta:post:7');
+  });
+
+  it('sin pedir reemplazo (chat) no manda esa marca ni etiqueta', async () => {
+    const { servicio } = crearConDispositivos([
+      { token: 'viejo', avisosNativos: false },
+      { token: 'nuevo', avisosNativos: true },
+    ]);
+    await servicio.enviarAMiembros([1], {
+      titulo: 'Camila',
+      cuerpo: 'Hola',
+      categoria: 'chat',
+      grupo: 'chat:grupal',
+    });
+    const mensajes = sendEachForMulticast.mock.calls.map((c) => c[0]);
+    const nuevo = mensajes.find((m) => !m.notification);
+    const clasico = mensajes.find((m) => m.notification);
+    expect(nuevo.data.grupo).toBe('chat:grupal');
+    expect(nuevo.data).not.toHaveProperty('reemplaza');
+    expect(clasico.android.notification).not.toHaveProperty('tag');
+  });
+
   it('limpia el token inválido también en el formato nuevo', async () => {
     const { servicio, prisma } = crearConDispositivos([
       { token: 'muerto', avisosNativos: true },

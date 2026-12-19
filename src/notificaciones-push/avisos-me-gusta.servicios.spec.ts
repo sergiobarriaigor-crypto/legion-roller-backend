@@ -98,10 +98,12 @@ describe('aviso de «me gusta» en publicaciones', () => {
       remitente: 'Camila Rojas',
       avatarUrl: 'https://x.test/c.jpg',
       glifo: 'megusta',
+      grupo: 'megusta:post:7',
+      reemplaza: true,
     });
   });
 
-  it('avisa en el hito 6 con «y otras N personas»', async () => {
+  it('avisa con «y otras N personas» cuando ya son varias', async () => {
     const { servicio, enviar } = crearPosts({ total: 5 });
     await servicio.toggleReaccion(7, 21);
     expect(enviar.mock.calls[0][1].titulo).toBe(
@@ -109,10 +111,22 @@ describe('aviso de «me gusta» en publicaciones', () => {
     );
   });
 
-  it('no avisa entre hitos', async () => {
-    const { servicio, enviar } = crearPosts({ total: 3 });
-    await servicio.toggleReaccion(7, 22);
-    expect(enviar).not.toHaveBeenCalled();
+  it('avisa también con el 2.º, 3.º y 4.º «me gusta» (ya no hay hitos)', async () => {
+    for (const total of [2, 3, 4]) {
+      const { servicio, enviar } = crearPosts({ total });
+      await servicio.toggleReaccion(7, 100 + total);
+      expect(enviar).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('el aviso de una misma publicación va siempre en el mismo grupo y reemplaza', async () => {
+    const a = crearPosts({ total: 2 });
+    await a.servicio.toggleReaccion(7, 40);
+    const b = crearPosts({ total: 3 });
+    await b.servicio.toggleReaccion(7, 41);
+    expect(a.enviar.mock.calls[0][1].grupo).toBe('megusta:post:7');
+    expect(b.enviar.mock.calls[0][1].grupo).toBe('megusta:post:7');
+    expect(a.enviar.mock.calls[0][1].reemplaza).toBe(true);
   });
 
   it('no avisa al quitar el «me gusta»', async () => {
@@ -155,17 +169,22 @@ describe('aviso de «me gusta» en historias', () => {
       remitente: 'Camila Rojas',
       avatarUrl: 'https://x.test/c.jpg',
       glifo: 'megusta',
+      grupo: 'megusta:historia:5',
+      reemplaza: true,
     });
   });
 
-  it('no avisa entre hitos, al quitar ni por el propio autor', async () => {
-    const a = crearHistorias({ total: 2 });
-    await a.servicio.toggleReaccion(5, 31, 'Pedro');
+  it('avisa también con el 2.º «me gusta» (ya no hay hitos)', async () => {
+    const { servicio, enviar } = crearHistorias({ total: 2 });
+    await servicio.toggleReaccion(5, 31, 'Pedro');
+    expect(enviar).toHaveBeenCalledTimes(1);
+  });
+
+  it('no avisa al quitar ni por el propio autor', async () => {
     const b = crearHistorias({ total: 0, yaExiste: true });
     await b.servicio.toggleReaccion(5, 32, 'Pedro');
     const c = crearHistorias({ total: 1 });
     await c.servicio.toggleReaccion(5, AUTOR, 'Autor');
-    expect(a.enviar).not.toHaveBeenCalled();
     expect(b.enviar).not.toHaveBeenCalled();
     expect(c.enviar).not.toHaveBeenCalled();
   });

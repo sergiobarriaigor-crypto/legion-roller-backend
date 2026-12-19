@@ -1,13 +1,12 @@
 // Aviso fuera de la app por «me gusta» (publicaciones e historias).
 //
-// Para no llenar el teléfono (una publicación con 20 «me gusta» no debe dar 20
-// avisos) solo se avisa cuando el total llega a un hito. Y para que quitar y
+// Cada «me gusta» nuevo avisa al autor. En la app nueva los avisos de una
+// misma publicación se juntan en uno solo que se va actualizando («A Camila y
+// Pedro les gusta…»), así que no se llena el teléfono. Para que quitar y
 // volver a poner el «me gusta» no repita el aviso, se recuerda en memoria qué
 // persona ya dio «me gusta» a qué cosa (se olvida a las 24 horas o al reiniciar
 // el servidor; en ese caso lo peor que pasa es un aviso repetido, nunca uno
 // perdido). No toca la base de datos.
-export const HITOS_ME_GUSTA = [1, 5, 10, 25, 50];
-
 const VIGENCIA_MS = 24 * 60 * 60 * 1000;
 const MAX_REGISTROS = 5000;
 
@@ -15,13 +14,12 @@ export class RegistroMeGusta {
   private vistos = new Map<string, number>();
 
   // `clave` identifica a la persona y a la cosa, por ejemplo "post:12:7".
-  // `total` es la cantidad de «me gusta» DESPUÉS de este.
-  debeAvisar(clave: string, total: number, ahora = Date.now()): boolean {
+  debeAvisar(clave: string, ahora = Date.now()): boolean {
     const antes = this.vistos.get(clave);
     if (antes !== undefined && ahora - antes < VIGENCIA_MS) return false;
     this.vistos.set(clave, ahora);
     this.limpiar(ahora);
-    return HITOS_ME_GUSTA.includes(total);
+    return true;
   }
 
   private limpiar(ahora: number) {

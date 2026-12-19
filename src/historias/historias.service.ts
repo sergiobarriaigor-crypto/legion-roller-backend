@@ -597,9 +597,10 @@ export class HistoriasService {
     return { reaccionesCount: total, miReaccion: !existente };
   }
 
-  // Aviso fuera de la app al autor: solo con el primer «me gusta» y en los
-  // hitos (5, 10, 25, 50), nunca por el propio autor ni al volver a ponerlo.
-  // Un fallo del aviso no debe impedir el «me gusta».
+  // Aviso fuera de la app al autor por cada «me gusta» nuevo (nunca por el
+  // propio autor ni al volver a ponerlo). Los de una misma historia se juntan
+  // en un solo aviso que se actualiza. Un fallo del aviso no debe impedir el
+  // «me gusta».
   private async avisarMeGusta(
     historia: { id: number; autorId: number },
     miembroId: number,
@@ -607,10 +608,7 @@ export class HistoriasService {
   ) {
     if (historia.autorId === miembroId) return;
     if (
-      !this.meGustaAvisados.debeAvisar(
-        `historia:${historia.id}:${miembroId}`,
-        total,
-      )
+      !this.meGustaAvisados.debeAvisar(`historia:${historia.id}:${miembroId}`)
     )
       return;
     try {
@@ -632,6 +630,8 @@ export class HistoriasService {
         remitente: recientes[0]?.miembro.nombre,
         avatarUrl: recientes[0]?.miembro.fotoUrl,
         glifo: 'megusta',
+        grupo: `megusta:historia:${historia.id}`,
+        reemplaza: true,
       });
     } catch {
       // el aviso es un extra: si falla, el «me gusta» ya quedó guardado

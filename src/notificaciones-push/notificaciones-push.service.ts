@@ -31,6 +31,11 @@ interface PayloadPush {
   avatarUrl?: string | null;
   glifo?: GlifoPush;
   grupo?: string;
+  // Con `grupo`: cada aviso nuevo REEMPLAZA al anterior del mismo grupo en vez
+  // de sumarse a él (p. ej. «me gusta» de una misma publicación: el título ya
+  // trae a todos, no hay una lista de mensajes). Sin esto, `grupo` junta los
+  // textos en una lista, como el chat.
+  reemplaza?: boolean;
 }
 
 @Injectable()
@@ -186,6 +191,9 @@ export class NotificacionesPushService {
           color: payload.color ?? categoria.color,
           priority: 'max',
           visibility: 'public',
+          // Misma etiqueta = el sistema reemplaza el aviso anterior en vez de
+          // apilar otro (solo para los avisos que piden reemplazo).
+          ...(payload.reemplaza && payload.grupo ? { tag: payload.grupo } : {}),
         },
       },
     });
@@ -209,6 +217,7 @@ export class NotificacionesPushService {
     };
     if (payload.url) data.url = payload.url;
     if (payload.grupo) data.grupo = payload.grupo;
+    if (payload.grupo && payload.reemplaza) data.reemplaza = '1';
     if (payload.remitente) data.remitente = payload.remitente;
     if (payload.avatarUrl) data.avatar = payload.avatarUrl;
     await this.enviarLote(tokens, { data, android: { priority: 'high' } });

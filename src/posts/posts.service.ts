@@ -417,16 +417,17 @@ export class PostsService {
     return { reaccionesCount: total, miReaccion: !existente };
   }
 
-  // Aviso fuera de la app al autor: solo con el primer «me gusta» y en los
-  // hitos (5, 10, 25, 50), nunca por el propio autor ni al volver a ponerlo.
-  // Un fallo del aviso no debe impedir el «me gusta».
+  // Aviso fuera de la app al autor por cada «me gusta» nuevo (nunca por el
+  // propio autor ni al volver a ponerlo). Los de una misma publicación se
+  // juntan en un solo aviso que se actualiza. Un fallo del aviso no debe
+  // impedir el «me gusta».
   private async avisarMeGusta(
     post: { id: number; autorId: number; titulo: string },
     miembroId: number,
     total: number,
   ) {
     if (post.autorId === miembroId) return;
-    if (!this.meGustaAvisados.debeAvisar(`post:${post.id}:${miembroId}`, total))
+    if (!this.meGustaAvisados.debeAvisar(`post:${post.id}:${miembroId}`))
       return;
     try {
       const recientes = await this.prisma.reaccionPost.findMany({
@@ -447,6 +448,8 @@ export class PostsService {
         remitente: recientes[0]?.miembro.nombre,
         avatarUrl: recientes[0]?.miembro.fotoUrl,
         glifo: 'megusta',
+        grupo: `megusta:post:${post.id}`,
+        reemplaza: true,
       });
     } catch {
       // el aviso es un extra: si falla, el «me gusta» ya quedó guardado
